@@ -18,13 +18,12 @@ It is one mod file plus a patched copy of the game's exe; your own game stays as
 | Pikes step in front of cavalry; soldiers use shield walls | ❌ | ✅ |
 | Several abilities at once to kill a hero | ❌ | ✅ |
 | Siege engines travel together, with guards | ❌ | ✅ |
-| Mumakil charge side by side | ❌ | ✅ |
 | Attacks together with its allies | ❌ | ✅ |
 | Targets heroes | ❌ | ✅ |
 | Keeps heroes behind the army, and pulls them out when hurt | ❌ | ✅ |
 | Sells buildings it no longer needs | ❌ | ✅ |
 | Switches strategy during the match | ❌ | ✅ |
-| Gathers trolls for a rush (Mordor) | ❌ | ✅ |
+| Mordor's trolls rush together, with three drummers behind them | ❌ | ✅ |
 | Buys upgrades for its whole army | ❌ | ✅ |
 | Heals hurt troops at Wells | ❌ | ✅ |
 | Raids farms and lumber mills | ❌ | ✅ |
@@ -32,8 +31,8 @@ It is one mod file plus a patched copy of the game's exe; your own game stays as
 | Comes to help an ally under attack | ❌ | ✅ |
 
 The fighting is done by a brain inside the game that orders battalions one by one, as a player does. It sees only what
-its player can see and gives at most 150 orders a minute. With it the same AI won 17 and lost 0 of 30 test matches against
-itself without it (13 undecided).
+its player can see and gives at most 150 orders a minute. With it the same AI won 18 and lost 0 of 32 test matches against
+itself without it. Against the original Hard AI: 28 won, 0 lost, 12 undecided after 30 minutes.
 
 Also:
 

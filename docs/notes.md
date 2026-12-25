@@ -61,7 +61,10 @@ Same scripts on both sides, the brain on for one side only.
 
 | Suite | Pairs | Share gained | t | Won/lost/undecided | Same side without the brain |
 |---|---|---|---|---|---|
-| 2v2, mixed teams, Anorien | 30 | +0.182 | 6.9 | 17/0/13 | 5/5/20 |
+| 2v2, mixed teams, Anorien | 32 | +0.178 | 7.1 | 18/0/14 | 5/5/22 |
 | 1v1, Fords of Isen | 24 | +0.064 | 1.9 | 15/7/2 | 12/9/3 |
 
 Rohan gains nothing in 1v1 yet. Choosing targets for archers made them worse than the engine's own choice (`counter_fire`, off).
+
+Against the original Hard AI, 2v2 on Anorien, Good against Evil, full 30 minutes, 40 pairs: share +0.360 (t 7.7), won 28,
+lost 0, undecided 12; the original AI on the same side won 5, lost 5. Evil won 20 of 20, Good 8 of 20.
