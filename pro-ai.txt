@@ -33,7 +33,7 @@ evil_plans
 mordor
 isengard
 heroes_with_army:solo=0
-ping
+ping:hold=100
 well
 outpost
 raids

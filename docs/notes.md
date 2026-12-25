@@ -18,8 +18,9 @@
   own Rohan script has the flaw. 8 of 8 stress games crashed before, 0 of 46 after.
 - `<This Team>` is nobody in a subroutine called from a *sequential* script: its actions silently do nothing.
 - Heroes keep their leadership while they attack. Only the Drummer Troll loses his (`AllowPowerWhenAttacking`).
-- **No marker object near a building that is going up.** While its team is being deleted the marker belongs to nobody, and
-  the building's next look at who stands nearby crashes the game (`0x004F0E11`). Put markers far away or keep their team.
+- **Do not send battalions into a citadel** (probable cause, traced twice, not proven). The citadel ends up pointing to a
+  script team that has been destroyed, and the game crashes the next time something asks whose it is (`0x004EE7D6`,
+  `0x004F0E11`).
 - EA gives every Hard AI 150% production and damage, and money gifts at higher tech levels. These are untouched.
 
 ## Results against the stock Hard AI (25 Dec 2026)
@@ -53,3 +54,14 @@ its client; the server's name and paths are written into both files.
 - `build.py NAME @pro-ai.txt my_feature --vs @pro-ai.txt` builds a mod in which one side runs your change and the other
   the current AI. That is how every change is judged.
 - No EA files are in the repository. Licence: GPL-3.0, as Open-BFME-1.
+
+## The native brain against the same AI without it (25 Dec 2026)
+
+Same scripts on both sides, the brain on for one side only.
+
+| Suite | Pairs | Share gained | t | Won/lost/undecided | Same side without the brain |
+|---|---|---|---|---|---|
+| 2v2, mixed teams, Anorien | 30 | +0.182 | 6.9 | 17/0/13 | 5/5/20 |
+| 1v1, Fords of Isen | 24 | +0.064 | 1.9 | 15/7/2 | 12/9/3 |
+
+Rohan gains nothing in 1v1 yet. Choosing targets for archers made them worse than the engine's own choice (`counter_fire`, off).

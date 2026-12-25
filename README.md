@@ -12,10 +12,16 @@ It is one mod file plus a patched copy of the game's exe; your own game stays as
 | Responds to your pings | ❌ | ✅ |
 | Pings you when it attacks or needs help | ❌ | ✅ |
 | Combines battalions | ❌ | ✅ |
-| Attacks with an army instead of a trickle | ❌ | ✅ |
+| Attacks as one army instead of a trickle | ❌ | ✅ |
+| Backs off from fights it would lose | ❌ | ✅ |
+| Cavalry tramples soft troops and avoids pikes | ❌ | ✅ |
+| Pikes step in front of cavalry; soldiers use shield walls | ❌ | ✅ |
+| Several abilities at once to kill a hero | ❌ | ✅ |
+| Siege engines travel together, with guards | ❌ | ✅ |
+| Mumakil charge side by side | ❌ | ✅ |
 | Attacks together with its allies | ❌ | ✅ |
 | Targets heroes | ❌ | ✅ |
-| Keeps heroes with the army | ❌ | ✅ |
+| Keeps heroes behind the army, and pulls them out when hurt | ❌ | ✅ |
 | Sells buildings it no longer needs | ❌ | ✅ |
 | Switches strategy during the match | ❌ | ✅ |
 | Gathers trolls for a rush (Mordor) | ❌ | ✅ |
@@ -24,6 +30,10 @@ It is one mod file plus a patched copy of the game's exe; your own game stays as
 | Raids farms and lumber mills | ❌ | ✅ |
 | Builds a Well and statue on an outpost for its allies | ❌ | ✅ |
 | Comes to help an ally under attack | ❌ | ✅ |
+
+The last ten or so come from a brain inside the game that orders battalions one by one, as a player does. It sees only what
+its player can see and gives at most 150 orders a minute. With it the same AI won 17 and lost 0 of 30 test matches against
+itself without it (13 undecided).
 
 Also:
 

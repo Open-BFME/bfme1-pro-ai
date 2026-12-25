@@ -78,7 +78,13 @@ def leftovers(c,f,threat):
     if not have.issuperset(BIG):raise ValueError((f,have))
     m.add(*[m.make(f'NX Combine Leftovers {i} {f}',[ON+[('SKIRMISH_PLAYER_FACTION',ME,f),('TEAM_HAS_UNITS',t),('TEAM_THREAT_LEVEL',t,LT,float(threat),200.0)]],
                    [('RECRUIT_COMBO_UNITS_FROM_TEAM',t,5,x,t) for x in COMBOS[f]],every=5,hard_only=True) for i,t in enumerate(BIG)])
-def apply(c,orcs=3,rohan=75,threat=20.0,prio=84,every=3):
+def apply(c,orcs=3,rohan=75,threat=20.0,prio=84,every=3,spears=1):
+    global COMBOS,KINDS,PAIRS
+    everything=COMBOS,KINDS,PAIRS
+    if not spears:                         # pikes and Tower Guards stay single: only then have they the porcupine and the shield wall, and can guard others (native behaviour `pikes`)
+        COMBOS={f:tuple(x for x in v if 'Pike' not in x and 'Tower' not in x) for f,v in COMBOS.items()}
+        KINDS={f:(tuple(u for u in a if u not in(K,G)),b) for f,(a,b) in KINDS.items()}
+        PAIRS={f:{t:v for t,v in d.items() if v[0] not in(K,G)} for f,d in PAIRS.items()}
     for f in FAC:production(c,f,orcs,rohan);home(c,f,prio,every);leftovers(c,f,threat)
     if edit_actions(c.lib('lib_formation_behaviors'),lambda n,p:('NO_OP',) if n=='RECRUIT_COMBO_UNITS_FROM_TEAM' else None)!=6:raise ValueError('stock combo scripts changed')
     hit=[]
@@ -86,3 +92,4 @@ def apply(c,orcs=3,rohan=75,threat=20.0,prio=84,every=3):
         if n=='SET_COUNTER' and ps[0] in('g_PREDBUILD_MAX_ARCHERY','g_PREDBUILD_MAX_ARCHERY_TECH_LVL1'):hit.append(ps[0]);return (n,ps[0],1)
     edit_actions(c.SK['Rohan'],one,only={'a_Skirmish - Init Build - Cavalry'})
     if len(hit)!=2:raise ValueError(hit)
+    COMBOS,KINDS,PAIRS=everything

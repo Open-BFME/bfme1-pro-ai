@@ -23,7 +23,7 @@ typedef unsigned char *Ptr;
 
 enum {
     THINK_EVERY = 5, ORDERS_PER_MINUTE = 150, ORDER_BURST = 25, MINUTE = 300,
-    MAX_PLAYERS = 16, MAX_BEHAVIOURS = 16, MAX_UNITS = 3000, MAX_MEN = 12000, MAX_OWN = 1500, HASH = 1024
+    MAX_PLAYERS = 16, MAX_BEHAVIOURS = 32, MAX_UNITS = 3000, MAX_MEN = 12000, MAX_OWN = 1500, HASH = 1024
 };
 enum { FROM_SCRIPT = 1 };                                    // CommandSourceType: orders the engine itself does not second-guess
 enum { AI_MOVE = 0, AI_ATTACK_OBJECT = 0x0B, AI_ATTACK_MOVE = 0x0F, AI_GUARD = 0x1E };   // AICommandParms::m_cmd
@@ -48,6 +48,7 @@ static int s_bucket[HASH], s_memory_count, s_free;
 static PlayerNote s_player_notes[MAX_BEHAVIOURS][MAX_PLAYERS];
 static int s_tokens[MAX_PLAYERS], s_relation[MAX_PLAYERS][MAX_PLAYERS], s_orders[MAX_PLAYERS], s_refused[MAX_PLAYERS];
 static int s_unit_at[4 * HASH];                              // object id -> 1 + index in s_units, this frame
+static struct { int frame, player, behaviour, code, target; float x, y; } s_click;   // the last order that cost one
 static Ptr s_player;
 static int s_me, s_frame, s_behaviour, s_mine, s_started, s_on, s_players, s_enabled[MAX_BEHAVIOURS], s_wake[MAX_PLAYERS];
 static FILE *s_log;
@@ -114,7 +115,7 @@ static int kind_of(Ptr o, const char *name) {
     if (bit(k, K_BASE_SITE)) return FLAG;
     if (bit(k, K_STRUCTURE)) return bit(k, K_BASE_FOUNDATION) ? 0 : contains(name, "Well") ? BUILDING | HEALER : BUILDING;
     if (bit(k, K_HERO)) kind = HERO;
-    else if (bit(k, K_DOZER) || bit(k, K_HARVESTER) || bit(k, K_PORTER)) kind = WORKER;
+    else if ((bit(k, K_DOZER) && !contains(name, "Peasant")) || bit(k, K_HARVESTER) || bit(k, K_PORTER)) kind = WORKER;   // Rohan's peasants can build, but they are its infantry
     else if (bit(k, K_MONSTER)) kind = MONSTER;
     else if (bit(k, K_MACHINE)) kind = SIEGE;
     else if (bit(k, K_CAVALRY)) kind = CAVALRY;
@@ -125,7 +126,7 @@ static int kind_of(Ptr o, const char *name) {
     if (bit(k, K_SUMMONED) || contains(name, "_Summoned")) kind |= SUMMONED;
     if (bit(o + 0x90, S_AIRBORNE)) kind |= FLYER;
     // the ini files have no kind for spears against horses
-    if (contains(name, "Pike") || contains(name, "TowerShieldGuard") || contains(name, "HaradrimLancer")) kind |= PIKE;
+    if (contains(name, "Pike") || contains(name, "TowerShieldGuard") || contains(name, "HaradrimLancer") || contains(name, "Easterling")) kind |= PIKE;
     return kind;
 }
 static Unit *lookup(int id) {
@@ -174,6 +175,8 @@ static int order_of(const Unit *u) {
     case 9: case 10: case 11: case 12: case 23: case 31: case 50: case 51: return ATTACKING;
     case 33: case 34: case 35: return ATTACK_MOVING;
     case 16: case 62: return GUARDING;
+    case 42: return USING_ABILITY;                           // getting ready for it; the status bit only comes when it goes off
+    case 1001: return u->fighting ? ATTACKING : MOVING;       // in flight: a dive, or just on the way
     }
     return OTHER_ORDER;
 }
@@ -310,14 +313,49 @@ float damage(const Unit *u, const Unit *enemy) {
     Ptr man = s_men[u->first_man], weapon = ENGINE(Ptr, (void *, void *, int *), 0x001BE230)(man, 0, 0);   // getCurrentWeapon
     return weapon && PTR(weapon, 4) ? weapon_damage(weapon, PTR(weapon, 4), s_men[enemy->first_man], 0) : 0;
 }
+float damage(const Unit *u, const Unit *enemy, const char *weapon) {
+    Ptr string = 0, own = ENGINE(Ptr, (void *, void *, int *), 0x001BE230)(s_men[u->first_man], 0, 0);   // tells the engine who strikes
+    ENGINE(void, (void *, void *, const char *), 0x00061BF0)(&string, 0, weapon);   // passed by value: the callee frees it
+    Ptr templ = ENGINE(Ptr, (void *, void *, Ptr), 0x001E4F50)(G(0x012EF738), 0, string);   // WeaponStore::findWeaponTemplate
+    if (templ == 0) fatal(weapon);
+    return own ? weapon_damage(own, templ, s_men[enemy->first_man], 0) : 0;
+}
+
+// Riding over: the rider's CrushWeapon goes off on the soldier and the soldier's CrushRevengeWeapon on the rider, both with
+// all bonuses. A combined battalion has two sorts of men, so this is the mean over them.
+static float crush_damage(const Unit *u, const Unit *enemy, int which, const Unit *mean_of) {
+    Ptr sort = 0;
+    float total = 0, one = 0;
+    for (int m = mean_of->first_man; m >= 0; m = s_next_man[m]) {
+        if (PTR(s_men[m], 4) != sort) {
+            Ptr weapon = PTR(mean_of == u ? s_men[m] : s_men[u->first_man], which);
+            one = weapon && PTR(weapon, 4) ? weapon_damage(weapon, PTR(weapon, 4), mean_of == u ? s_men[enemy->first_man] : s_men[m], 0) : 0;
+            sort = PTR(s_men[m], 4);
+        }
+        total += one;
+    }
+    return total / mean_of->men;
+}
+float trample(const Unit *u, const Unit *enemy) { return crush_damage(u, enemy, 0x2B8, enemy); }
+float spikes(const Unit *u, const Unit *rider) { return crush_damage(u, rider, 0x2BC, u); }
 
 // ---- Ground ----------------------------------------------------------------------------------------------------------------
 int base_of(int player, float *x, float *y) {
+    Unit *base = 0;                                          // a castle, or the camp of a map without castles; a camp beside a castle is an outpost
     for (int i = 0; i < s_unit_count; ++i) {
         Unit *u = &s_units[i];
         if (u->player != player || !(u->kind & BUILDING) || !bit(final_template(u->object) + 0xC8, K_CASTLE_KEEP)) continue;
-        if (!contains(u->name, "BaseKeep") && !contains(u->name, "CampKeep")) continue;   // farms and outposts are "keeps" too
-        *x = u->x; *y = u->y;
+        if (contains(u->name, "CastleBaseKeep")) { base = u; break; }
+        if (contains(u->name, "CampKeep")) base = u;         // farms and outposts are "keeps" too
+    }
+    if (base == 0) return 0;
+    *x = base->x; *y = base->y;
+    return 1;
+}
+int marker(const char *name, float *x, float *y) {
+    for (Ptr o = PTR(TheGameLogic, 0xA8); o; o = PTR(o, 0x88)) {
+        if (owner(o) != s_player || bit(o + 0x90, S_DESTROYED) || !same_text(text(PTR(PTR(o, 4), 0x20)), name)) continue;
+        *x = F(o, 0x38); *y = F(o, 0x3C);
         return 1;
     }
     return 0;
@@ -357,19 +395,21 @@ Note *note(const Unit *u) { return &remember(u->id)->notes[s_behaviour]; }
 PlayerNote *player_note() { return &s_player_notes[s_behaviour][s_me]; }
 
 // ---- Orders -----------------------------------------------------------------------------------------------------------------
-enum Code { O_MOVE, O_ATTACK_MOVE, O_ATTACK, O_GUARD, O_STOP, O_FACE, O_ENTER, O_LEAVE, O_FORMATION, O_COMBINE, O_USE, CODES };
-static const char *CODE_NAMES[CODES] = {"move", "attack_move", "attack", "guard", "stop", "face", "enter", "leave", "formation", "combine", "use"};
+enum Code { O_MOVE, O_HOLD, O_ATTACK_MOVE, O_ATTACK, O_GUARD, O_STOP, O_FACE, O_ENTER, O_LEAVE, O_FORMATION, O_COMBINE, O_USE, CODES };
+static const char *CODE_NAMES[CODES] = {"move", "hold", "attack_move", "attack", "guard", "stop", "face", "enter", "leave", "formation", "combine", "use"};
 static const char *behaviour_name();
 static int priority_of(int behaviour);
 
 void say(const char *what, const Unit *u, int a, int b) {
     if (s_log == 0) return;
+    c_fflush(0);                                             // the test runner writes to the same file
     c_fprintf(s_log, "{\"ev\":\"brain\",\"f\":%d,\"player\":%d,\"by\":\"%s\",\"do\":\"%s\",\"unit\":%d,\"name\":\"%s\",\"men\":%d,\"at\":[%.0f,%.0f],\"a\":%d,\"b\":%d}\n", s_frame, s_me,
               behaviour_name(), what, u ? u->id : 0, u ? u->name : "", u ? u->men : 0, u ? (double)u->x : 0.0, u ? (double)u->y : 0.0, a, b);
     c_fflush(s_log);
 }
 void describe(const Unit *u) {
     if (s_log == 0) return;
+    c_fflush(0);                                             // the test runner writes to the same file
     c_fprintf(s_log, "{\"ev\":\"unit\",\"f\":%d,\"seen_by\":%d,\"id\":%d,\"player\":%d,\"side\":%d,\"kind\":%d,\"name\":\"%s\",\"at\":[%.0f,%.0f],\"men\":%d,\"full\":%d,\"health\":%.2f,\"hp\":%.0f,\"level\":%d,"
               "\"speed\":%.0f,\"range\":%.0f,\"formation\":%d,", s_frame, s_me, u->id, u->player, u->side, u->kind, u->name, (double)u->x, (double)u->y, u->men, u->full, (double)u->health, (double)u->hp,
               u->level, (double)u->speed, (double)u->range, u->formation);
@@ -399,7 +439,7 @@ static int may(Unit *u, int code, float x, float y, int target) {
     if (m->code == code && m->target == target && (m->x - x) * (m->x - x) + (m->y - y) * (m->y - y) < 40.0f * 40.0f) {
         int age = s_frame - m->at, busy = 0;
         switch (code) {
-        case O_MOVE: busy = u->order == MOVING || distance(u, x, y) < 60.0f; break;
+        case O_MOVE: case O_HOLD: busy = u->order == MOVING || distance(u, x, y) < 60.0f; break;
         case O_ATTACK_MOVE: busy = u->order == ATTACK_MOVING || u->fighting || distance(u, x, y) < 60.0f; break;
         case O_ATTACK: busy = u->target == target || (u->order == ATTACKING && age < 50); break;
         case O_GUARD: busy = u->order == GUARDING || u->fighting; break;
@@ -410,11 +450,17 @@ static int may(Unit *u, int code, float x, float y, int target) {
         }
         if (busy || age < 15) return UNDERWAY;
     }
-    if (s_tokens[s_me] < MINUTE) { ++s_refused[s_me]; return REFUSED; }
-    s_tokens[s_me] -= MINUTE; ++s_orders[s_me];
+    // The same order to several units in the same moment is one click with all of them selected
+    int together = s_click.frame == s_frame && s_click.player == s_me && s_click.behaviour == s_behaviour && s_click.code == code && s_click.target == target
+        && (s_click.x - x) * (s_click.x - x) + (s_click.y - y) * (s_click.y - y) < 200.0f * 200.0f;
+    if (!together) {
+        if (s_tokens[s_me] < MINUTE) { ++s_refused[s_me]; return REFUSED; }
+        s_tokens[s_me] -= MINUTE; ++s_orders[s_me];
+        s_click.frame = s_frame; s_click.player = s_me; s_click.behaviour = s_behaviour; s_click.code = code; s_click.target = target; s_click.x = x; s_click.y = y;
+    }
     m->code = code; m->target = target; m->x = x; m->y = y; m->at = s_frame;
     say(CODE_NAMES[code], u, target ? target : whole(x), target ? 0 : whole(y));
-    walk_quietly(u, m, code == O_MOVE);
+    walk_quietly(u, m, code == O_MOVE || code == O_HOLD);
     return GO;
 }
 // Every order goes to the battalion's own object: its soldiers take theirs from it (HordeContain::attackTargetNow)
@@ -436,6 +482,7 @@ static void position_order(const Unit *u, int rva, float x, float y, int extra) 
 }
 enum { UNLIMITED = 0x7FFFFFFF };                             // shots
 int move(Unit *u, float x, float y) { int r = may(u, O_MOVE, x, y, 0); if (r == GO) position_order(u, 0x000D86C0, x, y); return r != REFUSED; }
+int hold(Unit *u, float x, float y) { int r = may(u, O_HOLD, x, y, 0); if (r == GO) position_order(u, 0x000D86C0, x, y); return r != REFUSED; }
 int attack_move(Unit *u, float x, float y) { int r = may(u, O_ATTACK_MOVE, x, y, 0); if (r == GO) position_order(u, 0x00153AF0, x, y, UNLIMITED); return r != REFUSED; }
 int guard(Unit *u, float x, float y) { int r = may(u, O_GUARD, x, y, 0); if (r == GO) position_order(u, 0x00154550, x, y, 0); return r != REFUSED; }
 int face(Unit *u, float x, float y) { int r = may(u, O_FACE, x, y, 0); if (r == GO) position_order(u, 0x002A7F40, x, y); return r != REFUSED; }
@@ -608,7 +655,7 @@ static void configure() {
 static void reset(int now) {
     int i, j;
     configure();
-    s_memory_count = s_free = 0; s_built = -1; s_cycles = s_cycles_most = 0;
+    s_memory_count = s_free = 0; s_click.frame = -1; s_built = -1; s_cycles = s_cycles_most = 0;
     for (i = 0; i < HASH; ++i) s_bucket[i] = 0;
     for (i = 0; i < sizeof(s_player_notes) / 4; ++i) ((int *)s_player_notes)[i] = 0;
     for (i = 0; i < MAX_PLAYERS; ++i) { s_wake[i] = now > 1; s_tokens[i] = ORDER_BURST * MINUTE; s_orders[i] = s_refused[i] = 0; for (j = 0; j < MAX_PLAYERS; ++j) s_relation[i][j] = -1; }
@@ -634,7 +681,9 @@ static void think(Ptr player) {
         Memory *m = recall(u->id);
         if (m == 0) continue;
         if (m->claim && m->until <= s_frame) end_claim(u, m);
-        if (m->passive && (m->code != O_MOVE || (u->order != MOVING && s_frame - m->at > 10))) walk_quietly(u, m, 0);
+        if (m->passive && m->code != O_HOLD && (m->code != O_MOVE || (u->order != MOVING && s_frame - m->at > 10))) walk_quietly(u, m, 0);
+        // Scripts set the attitude of whole teams as well. That is no order, so the claim does not hold it back.
+        if (m->claim && m->passive && I(ai_of(u), 0x1F8) != PASSIVE) { m->passive = 0; walk_quietly(u, m, 1); }
         u->claimed = m->claim;
     }
     for (int b = 0; b < BEHAVIOURS; ++b) if (s_enabled[b]) { s_behaviour = b; LIST[b].think(); }
@@ -642,6 +691,7 @@ static void think(Ptr player) {
 }
 static void report() {
     if (s_log == 0) return;
+    c_fflush(0);                                             // the test runner writes to the same file
     c_fprintf(s_log, "{\"ev\":\"brain_cost\",\"f\":%d,\"units\":%d,\"men\":%d,\"remembered\":%d,\"kcycles_a_frame\":%u,\"most\":%u,\"orders\":[", s_frame, s_unit_count, s_men_count, s_memory_count, s_cycles / 250, s_cycles_most);
     for (int i = 0; i < MAX_PLAYERS; ++i) c_fprintf(s_log, "%s%d", i ? "," : "", s_orders[i]);
     c_fprintf(s_log, "],\"refused\":[");

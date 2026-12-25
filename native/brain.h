@@ -59,9 +59,13 @@ int named(const Unit *u, const char *part);                 // does the unit's n
 int has_upgrade(const Unit *u, const char *upgrade);        // "Upgrade_GondorFireArrows"
 int can_hit(const Unit *u, const Unit *enemy);              // some soldier can shoot or strike it from where he stands
 float damage(const Unit *u, const Unit *enemy);             // one soldier's hit on one of theirs, by the ini's weapon and armour tables
+float damage(const Unit *u, const Unit *enemy, const char *weapon);   // the same with a weapon named in weapon.ini, such as an ability's
+float trample(const Unit *u, const Unit *enemy);            // what one rider or Mumak of u does to a man he rides over at speed, bonuses included
+float spikes(const Unit *u, const Unit *rider);             // and what one man of u does to the rider who does that to him
 
 // ---- Ground ------------------------------------------------------------------------------------------------------------
 int base_of(int player, float *x, float *y);                // its citadel; 0 when that is gone. Start places are no secret in this game
+int marker(const char *name, float *x, float *y);           // where an invisible object stands that the player's own scripts have put there, by its ini name
 int visible(float x, float y);                              // does the player see this spot now?
 int reachable(const Unit *u, float x, float y);             // is there a way for this unit to walk there?
 
@@ -70,6 +74,7 @@ int reachable(const Unit *u, float x, float y);             // is there a way fo
 // player's orders for this minute are used up. The same order again is free and does not restart the unit, so a
 // behaviour simply says every second what it wants.
 int move(Unit *u, float x, float y);                        // walks, does not stop to fight
+int hold(Unit *u, float x, float y);                        // walks there and stands without taking up a target, until another order or the end of the claim
 int attack_move(Unit *u, float x, float y);                 // walks and fights whatever comes near
 int attack(Unit *u, Unit *enemy);
 int guard(Unit *u, float x, float y);                       // stays about here and fights what comes near
