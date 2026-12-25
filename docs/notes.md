@@ -17,7 +17,9 @@
   banner carrier crashes the game a frame later (`0x00678833`). Player scripts run before any such copy is made. EA's
   own Rohan script has the flaw. 8 of 8 stress games crashed before, 0 of 46 after.
 - `<This Team>` is nobody in a subroutine called from a *sequential* script: its actions silently do nothing.
-- A hero gives no leadership while he is attacking.
+- Heroes keep their leadership while they attack. Only the Drummer Troll loses his (`AllowPowerWhenAttacking`).
+- **No marker object near a building that is going up.** While its team is being deleted the marker belongs to nobody, and
+  the building's next look at who stands nearby crashes the game (`0x004F0E11`). Put markers far away or keep their team.
 - EA gives every Hard AI 150% production and damage, and money gifts at higher tech levels. These are untouched.
 
 ## Results against the stock Hard AI (25 Dec 2026)
