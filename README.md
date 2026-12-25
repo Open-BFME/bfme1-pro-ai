@@ -20,11 +20,10 @@ It is a script mod: one `.big` file, no changed exe.
 | Switches strategy during the match | ❌ | ✅ |
 | Gathers trolls for a rush (Mordor) | ❌ | ✅ |
 | Buys upgrades for its whole army | ❌ | ✅ |
-| Heals at Wells | ❌ | 🚧 |
-| Raids farms and lumber mills | ❌ | 🚧 |
-| Builds a Well and statue on an outpost for its allies | ❌ | 🚧 |
-
-🚧 = being tested, not in the build yet.
+| Heals hurt troops at Wells | ❌ | ✅ |
+| Raids farms and lumber mills | ❌ | ✅ |
+| Builds a Well and statue on an outpost for its allies | ❌ | ✅ |
+| Comes to help an ally under attack | ❌ | ✅ |
 
 Also:
 
@@ -36,7 +35,7 @@ Also:
 - Fixes summoned Rangers standing idle.
 - Fixes a rare game crash when battalions combine.
 
-It still has EA's Hard bonuses (150% production and damage), plus one extra power point every two minutes.
+The only cheats left are EA's own Hard bonuses (150% production and damage, some free money). We want those gone too.
 
 ## Play
 
@@ -48,4 +47,4 @@ Needs Python 3 and BFME 1 with Patch 2.22.
 
 Choose **Hard** opponents. Online, every player needs the same file.
 
-How it works: [docs/notes.md](docs/notes.md). What we learn from top players: [docs/replays.md](docs/replays.md).
+How it works: [docs/notes.md](docs/notes.md). What top players do: [docs/replays.md](docs/replays.md). What we build next: [docs/ideas.md](docs/ideas.md).

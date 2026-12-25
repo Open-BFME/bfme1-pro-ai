@@ -1,12 +1,11 @@
 # The current AI: one feature per line, name:parameter=value
-points:every=120
 upgrades
 hero_priority
 summon
 mass
 allies
 target
-help
+defend
 nosuicide
 scale
 retreat
@@ -35,3 +34,6 @@ mordor
 isengard
 heroes_with_army:solo=0
 ping
+well
+outpost
+raids
