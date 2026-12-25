@@ -77,6 +77,9 @@ def announce(c,m,f,gap):
           sub('Push',[[has(AL,EQ,0,BEACON)]],call(*[f'Push {p}' for p in STARTS])),*[sub(f'Push {p}',[[('COUNTER','nx_Dest',EQ,p)]],at(f'BASE_FLAG_{p}')) for p in STARTS])
     for name in('a_Launch - Launch Attack - Hard','a_Launch - Launch Attack - Hard Tech 2')+(('NX - Join Ally Push',) if c.has('allies') else ()):
         need(m,name).kids+=leafs(m,'ScriptAction',call('Push'))
+    if c.has('defend') and f==FAC[0]:      # one library for all four factions; at() keeps the beacons apart
+        D=c.lib('ai_defend_execution');D.add(D.make('NXPing Siege',[[('COUNTER_COUNTER','nx_DefCall',EQ,'nx_Me')]],at('AI_BASE'),sub=True))
+        need(D,'NXDef Siege').kids+=leafs(D,'ScriptAction',call('Siege'))
     if c.has('help'):need(m,'NX - Call Help').kids+=leafs(m,'ScriptAction',at('AI_BASE'))
 def route(c):
     """The scripts that start a route ask where to go; the beacon is one more answer."""
