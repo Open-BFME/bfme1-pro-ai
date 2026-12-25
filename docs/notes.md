@@ -1,0 +1,38 @@
+# Notes
+
+## Script engine facts that are easy to get wrong
+
+- Script counters, flags and timers are per player. Two AIs can only talk through objects: one creates an invisible
+  marker object, the other counts it with `PLAYER_HAS_OBJECT_COMPARISON`.
+- Players are named `Player_<start position>`. `<This Player's Enemy>` rotates through the enemies every few seconds.
+- `<This Team>` works in the conditions of a team hook script, not in the conditions of a subroutine it calls.
+- A team has 32 hook slots; `mapedit.hooks()` handles the first 16.
+- `TEAM_HAS_FEWER_THAN_X_UNITS_WITH_KINDOF` is true when the team has *more* than X.
+- `EVAL_TEAM_HEALTH` is living soldiers over battalion size. It never recovers.
+- **Never use `TEAM_GUARD_OBJECT` on something that can die.** An order to a busy unit is stored with the target's
+  id; if the target is dead when the order runs, the game crashes (`AIUpdateInterface::privateGuardObject`, null
+  object, `0x00679407`). `TEAM_GUARD_TEAM` is safe.
+- A hero gives no leadership while he is attacking.
+- EA gives every Hard AI 150% production and damage, and money gifts at higher tech levels. These are untouched.
+
+## Results against the stock Hard AI (25 Dec 2026)
+
+Same map, seed and seats played twice, once with this AI on the tested side and once with stock. Share is the tested
+side's army and buildings as a part of both sides'.
+
+| Suite | Pairs | Share gained | t | Won/lost/undecided | Stock on the same side |
+|---|---|---|---|---|---|
+| 2v2, mixed teams, called at a 2:1 lead | 32 | +0.197 | 5.7 | 28/0/4 | 7/7/18 |
+| 2v2, Good against Evil, 30 minutes | 40 | +0.154 | 3.2 | 17/3/20 | 5/5/30 |
+| 4v4, called at a 2:1 lead | 8 | +0.073 | 3.9 | 4/2/2 | 1/1/6 |
+| 1v1, Fords of Isen | 24 | +0.036 | 1.1 | 15/8/1 | 11/7/6 |
+| 1v1, Rohan and Westfold | 32 | +0.173 | 2.8 | 16/3/13 | 10/3/19 |
+
+Games are exactly repeatable for a given seed, but the seed changes a game completely, so single games mean nothing.
+
+## Testing
+
+`bench/automatch.cpp` is a hook for a *copy* of the game exe that starts a skirmish from environment variables, runs it
+as fast as the machine allows and writes telemetry. It is built with Open-BFME-1's `tools/modbuild.py`
+(`bench/mkexe.sh`). `bench/nxq.py` is the game queue that runs on a Linux server with Wine and Xvfb, and `bench/nx` is
+its client; the server's name and paths are written into both files.

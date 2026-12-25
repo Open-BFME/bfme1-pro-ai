@@ -1,0 +1,5 @@
+game/
+build/
+tele/
+.wine-build/
+__pycache__/

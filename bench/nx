@@ -1,0 +1,18 @@
+#!/bin/bash
+# nx push NAME        upload build/NAME.nx.tgz (made by build.py) and register it as a build
+# nx fetch KEY        copy one game's telemetry to tele/KEY.jsonl
+# nx variant NAME EXE  install a patched game exe as /srv/nextbfme/v/NAME (use with --variant NAME)
+# nx <command...>     run nxq.py on the VPS (bench, score, status, suites, game); see bench/nxq.py
+# One multiplexed SSH connection is shared by everyone on this machine, which avoids the VPS's connection resets.
+set -eu; cd "$(dirname "$0")/.."
+S=(ssh -o ControlMaster=auto -o "ControlPath=/tmp/nx-cm-%C" -o ControlPersist=900 -o ConnectTimeout=30 -o ServerAliveInterval=30)
+case "${1:-}" in
+  push) rsync -a --timeout=180 -e "${S[*]}" build/"$2".nx.tgz netcup-agent:/srv/nextbfme/q/incoming/
+        "${S[@]}" netcup-agent "python3 /srv/nextbfme/q/nxq.py register $(printf '%q' "$2")";;
+  variant) case "$2" in *-*) ;; *) echo "variant name must be LANE-something" >&2; exit 2;; esac
+        rsync -a --timeout=300 -e "${S[*]}" "$3" netcup-agent:/srv/nextbfme/q/incoming/"$2".exe
+        "${S[@]}" netcup-agent "cd /srv/nextbfme && bin/mkvariant.sh $(printf '%q' "$2") q/incoming/$(printf '%q' "$2").exe && chown -R bfme v/$(printf '%q' "$2") && rm q/incoming/$(printf '%q' "$2").exe && sha256sum v/$(printf '%q' "$2")/lotrbfme.exe | cut -c1-16";;
+  fetch) mkdir -p tele; rsync -a --timeout=180 -e "${S[*]}" netcup-agent:/srv/nextbfme/q/tele/"$2".jsonl tele/;;
+  "") sed -n 2,6p "$0";;
+  *) "${S[@]}" netcup-agent "python3 /srv/nextbfme/q/nxq.py $(printf '%q ' "$@")";;
+esac
