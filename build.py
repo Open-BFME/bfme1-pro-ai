@@ -33,7 +33,7 @@ def assemble(spec):
     for n in spec:
         for d in getattr(F[n],'NEEDS',()):
             if d not in spec:raise SystemExit(f'{n} needs {d}')
-    c=core.Ctx(spec)
+    c=core.Ctx(spec);c.files={};c.human=False   # more files for the mod (path -> text); whether human players run this build's script library
     for n in sorted(spec,key=lambda n:(F[n].ORDER,n)):F[n].apply(c,**spec[n])
     return c
 def emit(c,prefix,out):
@@ -71,11 +71,19 @@ def main(argv):
         obj=re.search(r'^Object ThreatFinder\b.*?^End',(INI/'object/system/ai.ini').read_text('latin1'),re.M|re.S)[0]
         p=out/'data/ini/object/system/nxmarkers.ini';p.parent.mkdir(parents=True,exist_ok=True)
         p.write_text('\n\n'.join(obj.replace('Object ThreatFinder','Object '+o,1) for o in markers)+'\n','latin1')
+    for x in filter(None,(ca,cb)):
+        for path,text in x.files.items():
+            p=out/path;p.parent.mkdir(parents=True,exist_ok=True)
+            if p.exists() and p.read_text('latin1')!=text:raise SystemExit(f'both builds write {path}, differently')
+            p.write_text(text,'latin1')
     ty=(INI/'playeraitypes.ini').read_text('latin1');ini=out/'data/ini/playeraitypes.ini';ini.parent.mkdir(parents=True,exist_ok=True)
     def use(t,f,prefix):
         old=rf'"Libraries\AI_{f}Skirmish\AI_{f}Skirmish.map"'
         if t.count(old)!=1:raise SystemExit(f'{f}: AI type not found')
         return t.replace(old,rf'"Libraries\{prefix}_AI_{f}Skirmish\{prefix}_AI_{f}Skirmish.map"')
+    for x,prefix in((ca,'NX'),(cb,'NY')):
+        old=r'"Libraries\Multiplayer_Human\Multiplayer_Human.map"'
+        if x and x.human and ty.count(old):ty=ty.replace(old,rf'"Libraries\{prefix}_Multiplayer_Human\{prefix}_Multiplayer_Human.map"')
     inis={}
     for g,fs in [*((f,[f]) for f in FAC),('Good',['Gondor','Rohan']),('Evil',['Isengard','Mordor']),*MIXED,('All',FAC)]:
         t=ty

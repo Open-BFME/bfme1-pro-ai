@@ -34,3 +34,4 @@ evil_plans
 mordor
 isengard
 heroes_with_army:solo=0
+ping
