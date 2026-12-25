@@ -36,3 +36,12 @@ Games are exactly repeatable for a given seed, but the seed changes a game compl
 as fast as the machine allows and writes telemetry. It is built with Open-BFME-1's `tools/modbuild.py`
 (`bench/mkexe.sh`). `bench/nxq.py` is the game queue that runs on a Linux server with Wine and Xvfb, and `bench/nx` is
 its client; the server's name and paths are written into both files.
+
+## Layout
+
+- `pro-ai.txt`: the features the AI is made of, with their parameters. `features/*.py`: one behaviour per file;
+  `python3 build.py --list` describes each.
+- `core.py`, `mapedit.py`, `mapscript.py`, `big.py`: reading and writing the game's script libraries and archives.
+- `build.py NAME @pro-ai.txt my_feature --vs @pro-ai.txt` builds a mod in which one side runs your change and the other
+  the current AI. That is how every change is judged.
+- No EA files are in the repository. Licence: GPL-3.0, as Open-BFME-1.
