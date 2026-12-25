@@ -34,6 +34,7 @@ Also:
 - Fixes Rohan never casting Elven Wood and Isengard never casting Taint.
 - Fixes Saruman restarting his spells before they go off.
 - Fixes summoned Rangers standing idle.
+- Fixes a rare game crash when battalions combine.
 
 It still has EA's Hard bonuses (150% production and damage), plus one extra power point every two minutes.
 

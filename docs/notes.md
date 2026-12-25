@@ -12,6 +12,11 @@
 - **Never use `TEAM_GUARD_OBJECT` on something that can die.** An order to a busy unit is stored with the target's
   id; if the target is dead when the order runs, the game crashes (`AIUpdateInterface::privateGuardObject`, null
   object, `0x00679407`). `TEAM_GUARD_TEAM` is safe.
+- **Never merge battalions from a script on a team** (`RECRUIT_COMBO_UNITS_FROM_TEAM`). Team scripts run while battalions
+  that died or changed formation in the same frame are still in their team as empty, destroyed copies; merging one with a
+  banner carrier crashes the game a frame later (`0x00678833`). Player scripts run before any such copy is made. EA's
+  own Rohan script has the flaw. 8 of 8 stress games crashed before, 0 of 46 after.
+- `<This Team>` is nobody in a subroutine called from a *sequential* script: its actions silently do nothing.
 - A hero gives no leadership while he is attacking.
 - EA gives every Hard AI 150% production and damage, and money gifts at higher tech levels. These are untouched.
 

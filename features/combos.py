@@ -71,17 +71,16 @@ def home(c,f,prio,every):
           step('Done',[('TEAM_HAS_UNITS',D)],[('TEAM_MERGE_INTO_TEAM',D,H),count('Pairs')]+call('Patrol'),[('TEAM_MERGE_INTO_TEAM',M,BIG[2]),('TEAM_MERGE_INTO_TEAM',W,BIG[2]),count('Refused')]),
           step('Patrol',[('TEAM_STATE_IS_NOT',H,'AI_DEFENDING')],[('TEAM_SET_STATE',H,'AI_DEFENDING'),('TEAM_EXECUTE_SEQUENTIAL_SCRIPT',H,'b_AIAttack - Patrol Combat Areas')]))
 def leftovers(c,f,threat):
-    name=f'NX Combine Leftovers {f}';A_=c.lib('ai_attack_execution');n=0
-    A_.add(A_.make(name,[[('TEAM_HAS_UNITS',T),('TEAM_THREAT_LEVEL',T,LT,float(threat),200.0)]],[('RECRUIT_COMBO_UNITS_FROM_TEAM',T,5,x,T) for x in COMBOS[f]],sub=True,every=5))
-    for lib in(c.faction(f),c.SK[f]):      # the hunt team exists in both libraries
-        ts=lib.teams()
-        for d in ts:
-            if d['teamName'][1] in BIG:
-                free=next(i for i in range(32) if not d.get(f'teamGenericScriptHook{i}',(3,''))[1]);d[f'teamGenericScriptHook{free}']=(3,name);n+=1
-        lib.set_teams(ts)
-    if n<4:raise ValueError((f,n))
+    """A battalion that dies or changes formation leaves an empty, destroyed copy in its team until the end of the frame.
+    Merging that copy crashes the game when it had a banner carrier. Scripts on a team run while such copies exist, scripts
+    of a player run before any is made: so a player script merges the leftovers, and the stock script that does it on a team goes."""
+    m=c.faction(f);have={d['teamName'][1] for d in m.teams()}
+    if not have.issuperset(BIG):raise ValueError((f,have))
+    m.add(*[m.make(f'NX Combine Leftovers {i} {f}',[ON+[('SKIRMISH_PLAYER_FACTION',ME,f),('TEAM_HAS_UNITS',t),('TEAM_THREAT_LEVEL',t,LT,float(threat),200.0)]],
+                   [('RECRUIT_COMBO_UNITS_FROM_TEAM',t,5,x,t) for x in COMBOS[f]],every=5,hard_only=True) for i,t in enumerate(BIG)])
 def apply(c,orcs=3,rohan=75,threat=20.0,prio=84,every=3):
     for f in FAC:production(c,f,orcs,rohan);home(c,f,prio,every);leftovers(c,f,threat)
+    if edit_actions(c.lib('lib_formation_behaviors'),lambda n,p:('NO_OP',) if n=='RECRUIT_COMBO_UNITS_FROM_TEAM' else None)!=6:raise ValueError('stock combo scripts changed')
     hit=[]
     def one(n,ps):                         # the Rohirrim opening has no Archer Range before tech 2
         if n=='SET_COUNTER' and ps[0] in('g_PREDBUILD_MAX_ARCHERY','g_PREDBUILD_MAX_ARCHERY_TECH_LVL1'):hit.append(ps[0]);return (n,ps[0],1)
