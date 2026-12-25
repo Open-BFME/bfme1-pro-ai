@@ -28,7 +28,6 @@ It is a script mod: one `.big` file, no changed exe.
 
 Also:
 
-- Lets you ping in solo skirmish: the game only allows Ctrl+B online, so your citadel gets a beacon button.
 - Never summons units inside a base, and gets powers no earlier than a fast player would.
 - Fixes Gondor sometimes playing its early-game plan for the whole match.
 - Fixes Mordor saving power points forever for a power it could not reach.
