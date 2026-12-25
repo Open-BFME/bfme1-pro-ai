@@ -15,6 +15,8 @@ Options: --variant V runs every game of the comparison on the exe in /srv/nextbf
 --env K=V sets an environment variable for the tested build's games only (not the base games).
 --rel: NAME and the base B are both duel builds against the same opponent; compares NAME's side with B's side in
 the same seats (the direct A-against-B comparison of two candidates that each played the champion).
+--base-env K=V: the same for the base games. {A} in --env becomes the start positions of the tested side. To measure the native brain with
+one build on all sides: bench LANE pro 2v2-mix --base pro --variant BRAINEXE --env BFME_BRAIN=mine --env BFME_BRAINPLAYERS={A} --base-env BFME_BRAIN=0
 Lane weights: q/weights (JSON lane -> weight, default 1); a lane's cost is (games running + 1) / weight.
 
 share = the tested side's army and buildings as a fraction of both sides' (0.5 is level). The paired difference is
@@ -106,11 +108,13 @@ def submit(j,lane):
             return 'queued'
     if (Q/'failed'/f'{k}.json').exists():return 'failed'
     tmp=Q/'pending'/f'{k}.tmp';tmp.write_text(json.dumps({**j,'key':k,'lanes':[lane],'t':time.time()}));tmp.rename(Q/'pending'/f'{k}.json');return 'new'
-def plan(name,suite,base,variant,env=(),rel=False):
+def plan(name,suite,base,variant,env=(),rel=False,base_env=()):
     """(game, job with NAME on the tested side, job with the base build everywhere). env applies to the first only."""
     B,S=build(name),build(base);out=[]
     for g in SUITES[suite]():
-        out.append((g,job(g,B[g['group']] if B else None,variant,env),job(g,(S[g['group']] if rel else S['All']) if S else None,variant)))   # rel: the base is itself a duel build, on the same side
+        own=B['All' if name==base else g['group']] if B else None       # the same build on both sides: only the environment differs
+        side=''.join(n[-1] for n in g['a']);e=[x.replace('{A}',side) for x in env]
+        out.append((g,job(g,own,variant,e),job(g,(S[g['group']] if rel else S['All']) if S else None,variant,base_env)))   # rel: the base is itself a duel build, on the same side
     return out
 def samples(res):
     return [json.loads(l) for l in open(res['tele'],errors='replace') if l.startswith(('{"ev":"s"','{"ev":"end"'))]
@@ -125,12 +129,12 @@ def outcome(res,g):
     return (x/(x+y) if x+y else 0.5),('undecided' if not decided else 'won' if x>y else 'lost'),s['f']
 def cmd_bench(a):
     c=collections.Counter()
-    for g,ja,jb in plan(a.name,a.suite,a.base,a.variant,a.env,a.rel):c[submit(ja,a.lane)]+=1;c['base '+submit(jb,a.lane)]+=1
+    for g,ja,jb in plan(a.name,a.suite,a.base,a.variant,a.env,a.rel,a.base_env):c[submit(ja,a.lane)]+=1;c['base '+submit(jb,a.lane)]+=1
     print(f'{a.name} {a.suite} vs {a.base}:',dict(c));cmd_score(a)
 def cmd_drop(a):
     """Take LANE's name off the pending games of this comparison; a game no other lane wants leaves the queue."""
     n=0
-    for g,ja,jb in plan(a.name,a.suite,a.base,a.variant,a.env,a.rel):
+    for g,ja,jb in plan(a.name,a.suite,a.base,a.variant,a.env,a.rel,a.base_env):
         for j in(ja,jb):
             p=Q/'pending'/f'{key(j)}.json'
             if not p.exists():continue
@@ -141,7 +145,7 @@ def cmd_drop(a):
             else:p.unlink()
     print('dropped',n)
 def cmd_score(a):
-    by=collections.defaultdict(list);d=[];ab=[];w=collections.Counter();bw=collections.Counter();P=plan(a.name,a.suite,a.base,a.variant,a.env,a.rel);fail=0;rows=[]
+    by=collections.defaultdict(list);d=[];ab=[];w=collections.Counter();bw=collections.Counter();P=plan(a.name,a.suite,a.base,a.variant,a.env,a.rel,a.base_env);fail=0;rows=[]
     for g,ja,jb in P:
         if (Q/'failed'/f'{key(ja)}.json').exists() or (Q/'failed'/f'{key(jb)}.json').exists():fail+=1;continue
         ra,rb=lookup(ja),lookup(jb)
@@ -229,7 +233,7 @@ def cmd_serve(a):
 if __name__=='__main__':
     ap=argparse.ArgumentParser();sub=ap.add_subparsers(dest='cmd',required=True)
     for n in('bench','score','drop'):
-        s=sub.add_parser(n);s.add_argument('lane');s.add_argument('name');s.add_argument('suite',choices=sorted(SUITES));s.add_argument('--base',default='stock');s.add_argument('--variant',default=EXE);s.add_argument('-v',action='store_true');s.add_argument('--env',action='append',default=[]);s.add_argument('--rel',action='store_true')
+        s=sub.add_parser(n);s.add_argument('lane');s.add_argument('name');s.add_argument('suite',choices=sorted(SUITES));s.add_argument('--base',default='stock');s.add_argument('--variant',default=EXE);s.add_argument('-v',action='store_true');s.add_argument('--env',action='append',default=[]);s.add_argument('--rel',action='store_true');s.add_argument('--base-env',action='append',default=[])
     s=sub.add_parser('run');s.add_argument('lane');s.add_argument('name');s.add_argument('mode',choices=['1v1','2v2','4v4']);s.add_argument('--pair',default='Gondor,Mordor')
     s.add_argument('--group',default='Good');s.add_argument('--seed',type=int,default=1);s.add_argument('--seat',type=int,default=0);s.add_argument('--map');s.add_argument('--max-frame',type=int,default=6000)
     s.add_argument('--all',action='store_true');s.add_argument('--counters',action='store_true');s.add_argument('--census',action='store_true');s.add_argument('--variant',default=EXE);s.add_argument('--env',action='append',default=[])
