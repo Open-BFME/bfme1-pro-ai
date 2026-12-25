@@ -1,7 +1,7 @@
 # BFME 1 Pro AI
 
 A Hard skirmish AI for The Battle for Middle-earth (Patch 2.22) that plays more like a good person and cheats less.
-It is a script mod: one `.big` file, no changed exe.
+It is one mod file plus a patched copy of the game's exe; your own game stays as it is.
 
 | | Original AI | Pro AI |
 |---|:-:|:-:|
@@ -43,8 +43,9 @@ Needs Python 3 and BFME 1 with Patch 2.22.
 
     python3 extract.py /path/to/BFME1      # copies the AI scripts out of your own game
     python3 build.py pro @pro-ai.txt       # writes build/pro.All.big
-    lotrbfme.exe -mod C:\path\to\pro.All.big
+    python3 native/patch.py /path/to/BFME1/lotrbfme.exe     # writes lotrbfme-proai.exe beside it
+    lotrbfme-proai.exe -mod C:\path\to\pro.All.big
 
-Choose **Hard** opponents. Online, every player needs the same file.
+Choose **Hard** opponents. Ctrl+B pings, also in solo skirmish. Online, every player needs the same two files.
 
-How it works: [docs/notes.md](docs/notes.md). What top players do: [docs/replays.md](docs/replays.md). What we build next: [docs/ideas.md](docs/ideas.md).
+How it works: [docs/notes.md](docs/notes.md) and [native/README.md](native/README.md). What top players do: [docs/replays.md](docs/replays.md). What we build next: [docs/ideas.md](docs/ideas.md).
