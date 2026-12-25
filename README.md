@@ -31,7 +31,7 @@ It is one mod file plus a patched copy of the game's exe; your own game stays as
 | Builds a Well and statue on an outpost for its allies | ❌ | ✅ |
 | Comes to help an ally under attack | ❌ | ✅ |
 
-The last ten or so come from a brain inside the game that orders battalions one by one, as a player does. It sees only what
+The fighting is done by a brain inside the game that orders battalions one by one, as a player does. It sees only what
 its player can see and gives at most 150 orders a minute. With it the same AI won 17 and lost 0 of 30 test matches against
 itself without it (13 undecided).
 
