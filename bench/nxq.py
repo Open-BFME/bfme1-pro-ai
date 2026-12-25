@@ -11,7 +11,7 @@
   nxq.py run LANE NAME 1v1|2v2|4v4 [--pair A,B] [--group Good|Evil] [--seed N] [--seat 0|1] [--all] [--counters] [--census] [--max-frame N]
                                              one extra game for looking at behaviour; prints its KEY (--all: every faction runs NAME)
   nxq.py serve                               the runner (systemd unit nxq)
-Options: --variant V runs every game of the comparison on the exe in /srv/nextbfme/v/V (default team);
+Options: --variant V runs every game of the comparison on the exe in /srv/nextbfme/v/V (default EXE);
 --env K=V sets an environment variable for the tested build's games only (not the base games).
 --rel: NAME and the base B are both duel builds against the same opponent; compares NAME's side with B's side in
 the same seats (the direct A-against-B comparison of two candidates that each played the champion).
@@ -73,9 +73,12 @@ def build(name):
     p=Q/'builds'/f'{name}.json'
     if not p.exists():raise SystemExit(f'no build {name}: nx push {name} first')
     return json.loads(p.read_text())
-def job(g,mod,variant='team',env=()):
-    exe=ROOT/'v'/variant/'lotrbfme.exe'
-    j=dict(exe=sha_cached(exe),variant=variant,mod=mod,map=g['map'],seed=g['seed'],slots=g['slots'],noobs=g['noobs'],max_frame=g['max_frame'],every=250,
+EXE='r5-speed-v13'
+# the faster exe plays the same games as `team`, position by position, so games already played on `team` stay valid
+SAME={'54c53eec9442b7b58b674dd4840629c83930a2234399043a28c6b0bdbfea4d20':'b9bbd7a14a8414bd03b79c34fcc1efba83aa2a26b08cf18357b25744407760ba'}
+def job(g,mod,variant=EXE,env=()):
+    exe=sha_cached(ROOT/'v'/variant/'lotrbfme.exe')
+    j=dict(exe=SAME.get(exe,exe),variant=variant,mod=mod,map=g['map'],seed=g['seed'],slots=g['slots'],noobs=g['noobs'],max_frame=g['max_frame'],every=250,
            stop='|'.join(sorted(','.join(s) for s in (g['a'],g['b']))) if g['stop'] else None,   # the rule is symmetric: one key per game
            env=sorted(env))
     return j
@@ -226,9 +229,9 @@ def cmd_serve(a):
 if __name__=='__main__':
     ap=argparse.ArgumentParser();sub=ap.add_subparsers(dest='cmd',required=True)
     for n in('bench','score','drop'):
-        s=sub.add_parser(n);s.add_argument('lane');s.add_argument('name');s.add_argument('suite',choices=sorted(SUITES));s.add_argument('--base',default='stock');s.add_argument('--variant',default='team');s.add_argument('-v',action='store_true');s.add_argument('--env',action='append',default=[]);s.add_argument('--rel',action='store_true')
+        s=sub.add_parser(n);s.add_argument('lane');s.add_argument('name');s.add_argument('suite',choices=sorted(SUITES));s.add_argument('--base',default='stock');s.add_argument('--variant',default=EXE);s.add_argument('-v',action='store_true');s.add_argument('--env',action='append',default=[]);s.add_argument('--rel',action='store_true')
     s=sub.add_parser('run');s.add_argument('lane');s.add_argument('name');s.add_argument('mode',choices=['1v1','2v2','4v4']);s.add_argument('--pair',default='Gondor,Mordor')
     s.add_argument('--group',default='Good');s.add_argument('--seed',type=int,default=1);s.add_argument('--seat',type=int,default=0);s.add_argument('--map');s.add_argument('--max-frame',type=int,default=6000)
-    s.add_argument('--all',action='store_true');s.add_argument('--counters',action='store_true');s.add_argument('--census',action='store_true');s.add_argument('--variant',default='team');s.add_argument('--env',action='append',default=[])
+    s.add_argument('--all',action='store_true');s.add_argument('--counters',action='store_true');s.add_argument('--census',action='store_true');s.add_argument('--variant',default=EXE);s.add_argument('--env',action='append',default=[])
     sub.add_parser('register').add_argument('name');sub.add_parser('status');sub.add_parser('suites');sub.add_parser('serve');sub.add_parser('game').add_argument('key')
     a=ap.parse_args();globals()['cmd_'+a.cmd](a)

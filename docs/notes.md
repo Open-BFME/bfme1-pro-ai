@@ -27,7 +27,8 @@ side's army and buildings as a part of both sides'.
 
 | Suite | Pairs | Share gained | t | Won/lost/undecided | Stock on the same side |
 |---|---|---|---|---|---|
-| 2v2, mixed teams, called at a 2:1 lead | 32 | +0.197 | 5.7 | 28/0/4 | 7/7/18 |
+| **Current AI** (`pro-ai.txt`, no free power points): 2v2, mixed teams, called at a 2:1 lead | 32 | +0.194 | 5.5 | 27/0/5 | 7/7/18 |
+| First release: 2v2, mixed teams, called at a 2:1 lead | 32 | +0.197 | 5.7 | 28/0/4 | 7/7/18 |
 | 2v2, Good against Evil, 30 minutes | 40 | +0.154 | 3.2 | 17/3/20 | 5/5/30 |
 | 4v4, called at a 2:1 lead | 8 | +0.073 | 3.9 | 4/2/2 | 1/1/6 |
 | 1v1, Fords of Isen | 24 | +0.036 | 1.1 | 15/8/1 | 11/7/6 |
@@ -39,7 +40,7 @@ Games are exactly repeatable for a given seed, but the seed changes a game compl
 
 `bench/automatch.cpp` is a hook for a *copy* of the game exe that starts a skirmish from environment variables, runs it
 as fast as the machine allows and writes telemetry. It is built with Open-BFME-1's `tools/modbuild.py`
-(`bench/mkexe.sh`). `bench/nxq.py` is the game queue that runs on a Linux server with Wine and Xvfb, and `bench/nx` is
+(`bench/mkexe.sh`); `bench/speedpatch.py` makes it 1.7 times faster without changing the game. `bench/nxq.py` is the game queue that runs on a Linux server with Wine and Xvfb, and `bench/nx` is
 its client; the server's name and paths are written into both files.
 
 ## Layout
