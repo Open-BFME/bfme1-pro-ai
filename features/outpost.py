@@ -52,7 +52,7 @@ def rest(c,A,tired,again):
     A.add(A.make('NX Post - Fall Back',[[('COUNTER','nx_PostAllyWell',EQ,1)]],[(go,T,'NX Retreat To Well'),('SET_MILLISECOND_TIMER','nx_PostRest',float(again)),('INCREMENT_COUNTER',1,'nx_PostGuests')],els=[(go,T,'NX Retreat')],sub=True),
           A.make('NX Retreat To Well',ALWAYS,[(MOVE,T,'NX Post Wells',AL) if x==home else x for x in acts],sub=True),
           A.make('NX Post - Rested',ALWAYS,[('SET_MILLISECOND_TIMER','nx_PostRest',1.0)],oneshot=True,hard_only=True))
-    calm=[('EVAL_TEAM_HEALTH',T,LE,int(tired)),('TEAM_THREAT_LEVEL',T,LT,8.0,350.0),('TEAM_STATE_IS_NOT',T,'AI_RETREATING'),('COUNTER','nx_PostAllyWell',EQ,1),('TIMER_EXPIRED','nx_PostRest')]
+    calm=[('EVAL_TEAM_HEALTH',T,LE,int(tired)),('TEAM_THREAT_LEVEL',T,LT,8.0,350.0),('TEAM_STATE_IS_NOT',T,'AI_RETREATING'),('COUNTER','nx_WellIn',NE,1),('COUNTER','nx_PostAllyWell',EQ,1),('TIMER_EXPIRED','nx_PostRest')]
     hook=need(A,name);hook.kids.insert(len(groups(hook)),e.C('OrCondition',1,b'',leafs(A,'Condition',calm)))
 def meet_there(c,meet):
     """A push first meets at the outpost for `meet` seconds: battalions are healed and refilled, and allies who launched together go on together."""
