@@ -5,6 +5,10 @@ It is a script mod: one `.big` file, no changed exe.
 
 | | Original AI | Pro AI |
 |---|:-:|:-:|
+| Builds a base and claims farms | ✅ | ✅ |
+| Recruits heroes | ✅ | ✅ |
+| Uses hero abilities and spell powers | ✅ | ✅ |
+| Defends its own base | ✅ | ✅ |
 | Responds to your pings | ❌ | ✅ |
 | Pings you when it attacks or needs help | ❌ | ✅ |
 | Combines battalions | ❌ | ✅ |
@@ -24,9 +28,9 @@ It is a script mod: one `.big` file, no changed exe.
 
 Also:
 
-- Adds a beacon button to your citadel, so you can ping in solo skirmish.
+- Lets you ping in solo skirmish: the game only allows Ctrl+B online, so your citadel gets a beacon button.
 - Never summons units inside a base, and gets powers no earlier than a fast player would.
-- Fixes Gondor getting stuck at tech level 1.
+- Fixes Gondor sometimes playing its early-game plan for the whole match.
 - Fixes Mordor saving power points forever for a power it could not reach.
 - Fixes Rohan never casting Elven Wood and Isengard never casting Taint.
 - Fixes Saruman restarting his spells before they go off.
