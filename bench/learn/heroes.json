@@ -1,0 +1,26 @@
+{
+  "baseline": "r7plain46a9",
+  "baseline_sha256": "861520fb5656c358b34fa006ecee658620ed1e200d3c41ae88c07f9cbe861b6b",
+  "variant": "brain-m7",
+  "seed": 1226,
+  "budget": 32,
+  "grid": {"good_heroes.early": [0, 0.75, 1.5], "good_heroes.turn": [35, 70]},
+  "train_frames": 3750,
+  "confirm_frames": 7500,
+  "train": [
+    [8311, "Gondor", "Isengard", "map mp fords of isen", 0],
+    [8312, "Rohan", "Mordor", "map mp fords of isen", 1],
+    [8313, "Gondor", "Mordor", "map mp rohan", 1],
+    [8314, "Rohan", "Isengard", "map mp rohan", 0]
+  ],
+  "confirm": [
+    [8351, "Gondor", "Isengard", "map mp fords of isen", 1],
+    [8352, "Rohan", "Mordor", "map mp fords of isen", 0],
+    [8353, "Gondor", "Mordor", "map mp rohan", 0],
+    [8354, "Rohan", "Isengard", "map mp rohan", 1],
+    [8355, "Gondor", "Isengard", "map mp rohan", 0],
+    [8356, "Rohan", "Mordor", "map mp rohan", 1],
+    [8357, "Gondor", "Mordor", "map mp fords of isen", 1],
+    [8358, "Rohan", "Isengard", "map mp fords of isen", 0]
+  ]
+}
