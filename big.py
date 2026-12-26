@@ -15,7 +15,7 @@ if __name__=='__main__':
             f=out/n;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b);c+=1
         print(a,c)
 def pack(root,dst):
-    fs=[(str(p.relative_to(root)).replace('/','\\'),p.read_bytes()) for p in sorted(pathlib.Path(root).rglob('*')) if p.is_file()]
+    fs=[(str(p.relative_to(root)).replace('/','\\'),p.read_bytes()) for p in sorted(pathlib.Path(root).rglob('*'),key=lambda p:p.parts) if p.is_file()]
     hdr=16+sum(8+len(n)+1 for n,_ in fs);o=hdr;t=b''
     for n,b in fs:t+=struct.pack('>II',o,len(b))+n.encode()+b'\0';o+=len(b)
     pathlib.Path(dst).write_bytes(b'BIGF'+struct.pack('<I',o)+struct.pack('>II',len(fs),hdr)+t+b''.join(b for _,b in fs))

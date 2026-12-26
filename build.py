@@ -24,7 +24,7 @@ def parse(specs):
     out={}
     for s in specs:
         if s.startswith('@'):
-            out.update(parse([l.split('#')[0].strip() for l in pathlib.Path(s[1:]).read_text().splitlines() if l.split('#')[0].strip()]));continue
+            out.update(parse([l.split('#')[0].strip() for l in pathlib.Path(s[1:]).read_text('utf-8').splitlines() if l.split('#')[0].strip()]));continue
         name,_,ps=s.partition(':')
         out[name]={k:value(v) for k,v in (p.split('=',1) for p in ps.split(',') if p)}
     return out
@@ -70,12 +70,12 @@ def main(argv):
     if markers:
         obj=re.search(r'^Object ThreatFinder\b.*?^End',(INI/'object/system/ai.ini').read_text('latin1'),re.M|re.S)[0]
         p=out/'data/ini/object/system/nxmarkers.ini';p.parent.mkdir(parents=True,exist_ok=True)
-        p.write_text('\n\n'.join(obj.replace('Object ThreatFinder','Object '+o,1) for o in markers)+'\n','latin1')
+        p.write_bytes(('\n\n'.join(obj.replace('Object ThreatFinder','Object '+o,1) for o in markers)+'\n').encode('latin1'))
     for x in filter(None,(ca,cb)):
         for path,text in x.files.items():
             p=out/path;p.parent.mkdir(parents=True,exist_ok=True)
             if p.exists() and p.read_text('latin1')!=text:raise SystemExit(f'both builds write {path}, differently')
-            p.write_text(text,'latin1')
+            p.write_bytes(text.encode('latin1'))
     ty=(INI/'playeraitypes.ini').read_text('latin1');ini=out/'data/ini/playeraitypes.ini';ini.parent.mkdir(parents=True,exist_ok=True)
     def use(t,f,prefix):
         old=rf'"Libraries\AI_{f}Skirmish\AI_{f}Skirmish.map"'
@@ -90,11 +90,11 @@ def main(argv):
         for f in FAC:
             if f in fs:t=use(t,f,'NX')
             elif cb:t=use(t,f,'NY')
-        inis[g]=t;ini.write_text(t,'latin1');big.pack(out,out.with_name(f'{name}.{g}.big'))
+        inis[g]=t;ini.write_bytes(t.encode('latin1'));big.pack(out,out.with_name(f'{name}.{g}.big'))
     # one small upload for the queue: the libraries once, plus the seven AI-type tables; the VPS packs the same seven mods
     import tarfile,json
     ini.unlink();(out/'groups.json').write_text(json.dumps(inis))
     with tarfile.open(out.with_name(f'{name}.nx.tgz'),'w:gz') as tf:tf.add(out,arcname=name)
-    (out/'groups.json').unlink();ini.write_text(inis['All'],'latin1')
+    (out/'groups.json').unlink();ini.write_bytes(inis['All'].encode('latin1'))
     print(name,'->',hashlib.sha256(out.with_name(f'{name}.All.big').read_bytes()).hexdigest()[:12])
 if __name__=='__main__':main(sys.argv[1:])

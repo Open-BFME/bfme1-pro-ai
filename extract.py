@@ -8,5 +8,7 @@ n=0
 for a in('ini.big','libraries.big','_patch222.big','_patch222libraries.big'):          # later archives override earlier ones, as in the game
     for name,b in entries(game/a):
         if name.startswith(('data/ini/','libraries/')):
+            if ':' in name or any(part.rstrip(' .')=='' for part in name.split('/')):
+                raise SystemExit(f'unsafe path in {a}: {name}')
             f=out/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b);n+=1
 print(n,'files ->',out)
