@@ -53,3 +53,20 @@ End'''
         return ('CALL_SUBROUTINE',sub)
     n=sum(edit_actions(lib,less) for lib in [*c.SK.values(),*map(c.faction,FAC),c.lib('lib_economy_behaviors')])
     c.say('Hard money gifts changed:',n)
+    walls(c)
+def cost(upgrade):
+    ini=(INI/'upgrade.ini').read_text('latin1');v=re.search(rf'^Upgrade {upgrade}\b.*?^\s*BuildCost\s*=\s*(\S+)',ini,re.M|re.S)[1]
+    return int(v if v.isdigit() else re.search(rf'^#define\s+{v}\s+(\d+)',(INI/'gamedata.ini').read_text('latin1'),re.M)[1])
+def walls(c,spare=1000):
+    # The script action that puts up castle towers, wall trebuchets and posterns takes no money, so EA's Gondor and Rohan get them for nothing.
+    # Hard pays the list price, and only from money it can spare: EA orders Rohan's first tower ten seconds into the match.
+    U=c.lib('ai_upgrade_execution');n=0
+    U.add(U.make('NX Fair - Walls',ALWAYS,[('SET_FLAG','nx_Fair',1)],oneshot=True,hard_only=True))      # here as well, because EA's first postern comes before `NX - Fair` has run
+    for s in [s for s in U.scripts() if any(a[0]=='UPGRADE_NEAREST_WALL' for a in U.actions(s))]:
+        price=sum(cost(a[2]) for a in U.actions(s) if a[0]=='UPGRADE_NEAREST_WALL');pay=f'NX Fair - Pay {price}'
+        if not U.find(pay):U.add(U.make(pay,[[('FLAG','nx_Fair',1)]],[('PLAYER_GIVE_MONEY',ME,-price)],sub=True))
+        old=[[(q[0],*q[1]) for q in(read(U,k) for k in g.kids)] for g in groups(s)]
+        rest=[k for k in s.kids if k.name!='OrCondition']
+        s.kids=[e.C('OrCondition',1,b'',leafs(U,'Condition',g+who)) for g in old for who in([('FLAG','nx_Fair',0)],[('FLAG','nx_Fair',1),('PLAYER_HAS_CREDITS',price+spare,LE,ME)])]+rest+leafs(U,'ScriptAction',[('CALL_SUBROUTINE',pay)]);n+=1
+    if n!=12:raise ValueError(f'{n} wall scripts')
+    c.say('wall upgrades that Hard now pays for:',n)

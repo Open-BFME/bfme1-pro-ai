@@ -67,3 +67,19 @@ class HardBonuses(unittest.TestCase):
                     self.assertEqual([(k.name, read(desires, k)) for k in sub.kids if k.name.startswith('ScriptAction')],
                                      [('ScriptAction', (action, params))])
         self.assertEqual(sites, 33)
+
+    def test_hard_pays_for_castle_walls(self):
+        upgrades = self.ai.lib('ai_upgrade_execution')
+        walls = [s for s in upgrades.scripts() if any(a[0] == 'UPGRADE_NEAREST_WALL' for a in upgrades.actions(s))]
+        self.assertEqual(len(walls), 12)
+        prices = set()
+        for script in walls:
+            [pay] = [a[1] for a in upgrades.actions(script) if a[0] == 'CALL_SUBROUTINE']
+            self.assertEqual(upgrades.actions(need(upgrades, pay)), [('PLAYER_GIVE_MONEY', ME, -int(pay.split()[-1]))])
+            prices.add(int(pay.split()[-1]))
+            for group in groups(script):
+                conditions = [(q[0], *q[1]) for q in (read(upgrades, k) for k in group.kids)]
+                fair = [q[2] for q in conditions if q[:2] == ('FLAG', 'nx_Fair')]
+                self.assertEqual(len(fair), 1)
+                self.assertEqual(fair[0], int(any(q[0] == 'PLAYER_HAS_CREDITS' for q in conditions)))
+        self.assertEqual(prices, {75, 700, 775, 800, 1600})

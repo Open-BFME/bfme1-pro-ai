@@ -7,6 +7,9 @@
 - Players are named `Player_<start position>`. `<This Player's Enemy>` rotates through the enemies every few seconds.
 - `<This Team>` works in the conditions of a team hook script, not in the conditions of a subroutine it calls.
 - A team has 32 hook slots; `mapedit.hooks()` handles the first 16.
+- `UPGRADE_NEAREST_WALL` puts up castle towers, wall trebuchets and posterns **for free**. With EA's scripts every Gondor and
+  Rohan AI got them that way: in 12 of 12 games up to 8 towers each, and 6 trebuchets for Gondor (list price 800 and 1,600).
+  `fair` makes Hard pay from spare money. `PLAYER_GIVE_MONEY` with a negative amount takes money.
 - `TEAM_HAS_FEWER_THAN_X_UNITS_WITH_KINDOF` is true when the team has *more* than X.
 - `EVAL_TEAM_HEALTH` is living soldiers over battalion size. It can recover at a Well.
 - **Never use `TEAM_GUARD_OBJECT` on something that can die.** An order to a busy unit is stored with the target's
