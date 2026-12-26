@@ -1,14 +1,14 @@
 # BFME 1 Pro AI
 
-A Hard skirmish AI for The Battle for Middle-earth (Patch 2.22) that plays more like a human player and cheats less.
+A Hard skirmish AI for The Battle for Middle-earth (Patch 2.22) that plays without Hard’s extra damage, armour, money or production speed.
 It is one mod file plus a patched copy of the game's exe; your own game stays as it is.
 
 | | Original Hard AI | Pro AI |
 |---|:-:|:-:|
 | Deals 50% more damage than a human player | ✅ | ❌ |
 | Takes 50% less damage than a human player | ✅ | ❌ |
-| Gets free resources | ✅ | ✅ |
-| Gets 50% faster production | ✅ | ✅ |
+| Gets free resources | ✅ | ❌ |
+| Gets 50% faster production | ✅ | ❌ |
 | Builds a base and claims farms | ✅ | ✅ |
 | Recruits heroes | ✅ | ✅ |
 | Uses hero abilities and spell powers | ✅ | ✅ |
@@ -34,9 +34,6 @@ It is one mod file plus a patched copy of the game's exe; your own game stays as
 | Raids farms and lumber mills | ❌ | ✅ |
 | Builds a Well and statue on an outpost for its allies | ❌ | ✅ |
 | Comes to help an ally under attack | ❌ | ✅ |
-
-In 40 Good vs Evil 2v2 games against the original Hard AI, **Round 7 Pro AI** won 24 and lost 0. The other 16 were
-undecided after 30 minutes. Round 7 kept Hard's faster production and income (150%) and money gifts.
 
 Also:
 

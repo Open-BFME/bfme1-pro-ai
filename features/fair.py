@@ -39,11 +39,17 @@ End'''
     c.files['data/ini/default/object.ini']=once((INI/'default/object.ini').read_text('latin1'),rf'^\tInheritableModule\s+Behavior = AttributeModifierUpgrade ModuleTag_HardMPBonus.*?^\tEnd',module)
     e._signatures().setdefault(('ScriptAction','GIVE_PLAYER_UPGRADE'),(2,419,[(11,'s'),(33,'s')],b''))      # template 419 in script_engine.cpp
     D=c.lib('ai_desires');D.add(D.make('NX - Fair',ALWAYS,[('GIVE_PLAYER_UPGRADE',ME,OURS)],oneshot=True,hard_only=True))
-    n=0
+    if not 0<=gifts<=100:raise ValueError(f'gifts must be a percentage from 0 to 100, got {gifts}')
+    if gifts==100:return
+    # The plot teams and several tech payments are shared. Their names don't tell us which difficulty is running them.
+    need(D,'NX - Fair').kids.append(D._leaf('ScriptAction',('SET_FLAG','nx_Fair',1)))
     def less(name,p):
-        nonlocal n
-        if name=='PLAYER_GIVE_MONEY':n+=1;return (name,p[0],round(p[1]*gifts/100)) if gifts else ()
-    for lib in [*c.SK.values(),*map(c.faction,FAC),c.lib('lib_economy_behaviors')]:
-        for s in lib.scripts():
-            if not s.label().endswith((' - Medium',' - Easy')):edit_actions(lib,less,only={s.label()})
-    c.say('money gifts changed:',n)
+        if name!='PLAYER_GIVE_MONEY':return
+        if p[0]!=ME:raise ValueError(f'unexpected money recipient: {p}')
+        sub=f'NX Fair - Gift {p[1]}'
+        if not D.find(sub):
+            amount=round(p[1]*gifts/100)
+            D.add(D.make(sub,[[('FLAG','nx_Fair',0)]],[(name,*p)],els=[(name,ME,amount)] if amount else [],sub=True))
+        return ('CALL_SUBROUTINE',sub)
+    n=sum(edit_actions(lib,less) for lib in [*c.SK.values(),*map(c.faction,FAC),c.lib('lib_economy_behaviors')])
+    c.say('Hard money gifts changed:',n)

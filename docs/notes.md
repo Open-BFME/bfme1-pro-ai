@@ -22,25 +22,29 @@
   script team that has been destroyed, and the game crashes the next time something asks whose it is (`0x004EE7D6`,
   `0x004F0E11`).
 - EA gives Hard AI 150% damage, +50% armour and 150% production. `fair` requires both EA's Hard upgrade and a
-  Pro AI player upgrade before applying a second modifier: damage multiplies by 2/3, armour loses 50 points.
-  The release keeps EA's production (training and income) and script money gifts. A stock opponent keeps all its bonuses.
+  Pro AI player upgrade before applying a second modifier: damage and production (training and income) multiply
+  by 2/3, armour loses 50 points. The same Hard-only script sets a per-player flag so shared scripts pay money
+  gifts only to lower difficulties. A stock opponent keeps its bonuses. Run `python3 -m unittest bench.test_fair`
+  after extraction to check the multipliers and all 33 gift sites.
 
-## Normal combat stats (25 Dec 2026)
+## Historical Round 7 results (25 Dec 2026)
+
+These games predate the removal of Hard’s economic bonuses. They do not measure the current default.
 
 Anorien, same map, seed and seats as the stock control. The brain ran only on Pro AI's side. In mixed games a 2:1 lead
 at two samples in a row can decide the result early; these are **not** all eliminations. Some pairs reuse stock controls.
 
 | Pro AI settings | 2v2 format | Pairs | Won/lost/undecided | Stock in those seats | Share gained |
 |---|---|---:|---:|---:|---:|
-| Release, 150% production | Good vs Evil, 30 minutes | 40 | 24/0/16 | 5/5/30 | +0.333 |
-| Release, 150% production | Mixed, early call | 32 | 21/7/4 | 7/7/18 | +0.116 |
+| Round 7, 150% production | Good vs Evil, 30 minutes | 40 | 24/0/16 | 5/5/30 | +0.333 |
+| Round 7, 150% production | Mixed, early call | 32 | 21/7/4 | 7/7/18 | +0.116 |
 | 125% production | Mixed, early call | 32 | 8/16/8 | 7/7/18 | −0.053 |
 
 Good finished 6 of 20 and Evil 18 of 20 in the full games. With EA's combat bonuses and the previous opening scripts,
 the same brain finished 38 of 40. In an earlier experiment without any of the three bonuses or money gifts, two builds
-lost all 17 mixed games between them. To try that setting with today's tactics, replace the `fair:...` line with `fair`.
+lost all 17 mixed games between them.
 
-- Two 1v1 and three 2v2 checks with the release on both sides: all five Mordor armies reached three drummers and
+- Two 1v1 and three 2v2 checks with Round 7 on both sides: all five Mordor armies reached three drummers and
   ordered several Mumakil forward on the same tick. Two assigned Haradrim or Easterlings to siege. Neither Mordor
   reached Mumakil in a separate 4v4. These checks ran to elimination or 20 minutes, not to measure win rates.
 - Rohan keeps its stable against Mordor. Elves with fire arrows need a range, which the new opening rarely leaves
@@ -49,6 +53,8 @@ lost all 17 mixed games between them. To try that setting with today's tactics, 
   attack lost most of its force on the way. The ally regrouped, then gave up after three minutes. A reply is not a win.
 - A one-human network game on Amon Sul and its replay matched object IDs, types and positions on all 261 frames
   checked (175–435). This does not establish synchronisation between two human clients.
+- A separate solo skirmish saved at 5:03 resumed after a full restart. All three AIs issued orders and the ally
+  answered a Ctrl+B beacon after loading.
 
 ## Earlier script-only results against the stock Hard AI (25 Dec 2026)
 

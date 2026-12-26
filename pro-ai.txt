@@ -46,5 +46,5 @@ siege_buy
 mumakil
 siege_guards
 rohan_elves
-fair:production=150,gifts=100
+fair:production=100,gifts=0
 paid_openings

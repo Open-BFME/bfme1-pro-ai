@@ -3,7 +3,7 @@ import re
 import unittest
 
 from build import assemble, parse
-from core import ALWAYS, ME, need
+from core import ALWAYS, ME, groups, need, read
 
 
 def modifiers(text, name):
@@ -16,14 +16,14 @@ class HardBonuses(unittest.TestCase):
     def setUpClass(cls):
         cls.ai = assemble(parse(['@pro-ai.txt']))
 
-    def test_normal_combat_stock_production(self):
+    def test_normal_combat_and_production(self):
         ini = self.ai.files['data/ini/attributemodifier.ini']
         ea = modifiers(ini, 'HardAIMultiPlayer_Bonus')
         undo = modifiers(ini, 'ProAIFair_Undo')
         self.assertEqual(ea, {'DAMAGE_MULT': 150, 'ARMOR': 50, 'PRODUCTION': 150})
         self.assertAlmostEqual(ea['DAMAGE_MULT'] * undo['DAMAGE_MULT'] / 100, 100, places=4)
         self.assertEqual(ea['ARMOR'] + undo['ARMOR'], 0)
-        self.assertEqual(ea['PRODUCTION'] * undo['PRODUCTION'] / 100, 150)
+        self.assertAlmostEqual(ea['PRODUCTION'] * undo['PRODUCTION'] / 100, 100, places=4)
 
     def test_only_hard_pro_ai_gets_the_correction(self):
         objects = self.ai.files['data/ini/default/object.ini']
@@ -33,7 +33,37 @@ class HardBonuses(unittest.TestCase):
         self.assertIn('AttributeModifier = ProAIFair_Undo', module)
         desires = self.ai.lib('ai_desires')
         script = need(desires, 'NX - Fair')
-        grant = [('GIVE_PLAYER_UPGRADE', ME, 'Upgrade_ProAIFair')]
+        grant = [('GIVE_PLAYER_UPGRADE', ME, 'Upgrade_ProAIFair'), ('SET_FLAG', 'nx_Fair', 1)]
         self.assertEqual(desires.actions(script), grant)
         expected = desires.make('NX - Fair', ALWAYS, grant, oneshot=True, hard_only=True)
         self.assertEqual(script.head, expected.head)
+
+    def test_every_money_gift_is_preserved_only_for_lower_difficulties(self):
+        original = assemble(parse(['@pro-ai.txt', 'fair:production=150,gifts=100']))
+        desires = self.ai.lib('ai_desires')
+        sites = 0
+        for name, lib in original.M.items():
+            if name == 'multiplayer_human':
+                continue
+            for script in lib.scripts():
+                for i, node in enumerate(script.kids):
+                    if not node.name.startswith('ScriptAction'):
+                        continue
+                    action, params = read(lib, node)
+                    if action != 'PLAYER_GIVE_MONEY':
+                        continue
+                    sites += 1
+                    current = self.ai.lib(name)
+                    replacement = need(current, script.label())
+                    self.assertEqual(replacement.head, script.head)
+                    self.assertEqual(replacement.kids[i].name, node.name)
+                    call, (target,) = read(current, replacement.kids[i])
+                    self.assertEqual(call, 'CALL_SUBROUTINE')
+                    sub = need(desires, target)
+                    expected = desires.make(target, [[('FLAG', 'nx_Fair', 0)]], [(action, *params)], sub=True)
+                    self.assertEqual(sub.head, expected.head)
+                    (condition,) = groups(sub)
+                    self.assertEqual([read(desires, k) for k in condition.kids], [('FLAG', ['nx_Fair', 0])])
+                    self.assertEqual([(k.name, read(desires, k)) for k in sub.kids if k.name.startswith('ScriptAction')],
+                                     [('ScriptAction', (action, params))])
+        self.assertEqual(sites, 33)
