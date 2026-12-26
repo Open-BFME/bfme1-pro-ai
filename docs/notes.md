@@ -8,7 +8,7 @@
 - `<This Team>` works in the conditions of a team hook script, not in the conditions of a subroutine it calls.
 - A team has 32 hook slots; `mapedit.hooks()` handles the first 16.
 - `TEAM_HAS_FEWER_THAN_X_UNITS_WITH_KINDOF` is true when the team has *more* than X.
-- `EVAL_TEAM_HEALTH` is living soldiers over battalion size. It never recovers.
+- `EVAL_TEAM_HEALTH` is living soldiers over battalion size. It can recover at a Well.
 - **Never use `TEAM_GUARD_OBJECT` on something that can die.** An order to a busy unit is stored with the target's
   id; if the target is dead when the order runs, the game crashes (`AIUpdateInterface::privateGuardObject`, null
   object, `0x00679407`). `TEAM_GUARD_TEAM` is safe.
@@ -21,16 +21,43 @@
 - **Do not send battalions into a citadel** (probable cause, traced twice, not proven). The citadel ends up pointing to a
   script team that has been destroyed, and the game crashes the next time something asks whose it is (`0x004EE7D6`,
   `0x004F0E11`).
-- EA gives every Hard AI 150% production and damage, and money gifts at higher tech levels. These are untouched.
+- EA gives Hard AI 150% damage, +50% armour and 150% production. `fair` requires both EA's Hard upgrade and a
+  Pro AI player upgrade before applying a second modifier: damage multiplies by 2/3, armour loses 50 points.
+  The release keeps EA's production (training and income) and script money gifts. A stock opponent keeps all its bonuses.
 
-## Results against the stock Hard AI (25 Dec 2026)
+## Normal combat stats (25 Dec 2026)
+
+Anorien, same map, seed and seats as the stock control. The brain ran only on Pro AI's side. In mixed games a 2:1 lead
+at two samples in a row can decide the result early; these are **not** all eliminations. Some pairs reuse stock controls.
+
+| Pro AI settings | 2v2 format | Pairs | Won/lost/undecided | Stock in those seats | Share gained |
+|---|---|---:|---:|---:|---:|
+| Release, 150% production | Good vs Evil, 30 minutes | 40 | 24/0/16 | 5/5/30 | +0.333 |
+| Release, 150% production | Mixed, early call | 32 | 21/7/4 | 7/7/18 | +0.116 |
+| 125% production | Mixed, early call | 32 | 8/16/8 | 7/7/18 | −0.053 |
+
+Good finished 6 of 20 and Evil 18 of 20 in the full games. With EA's combat bonuses and the previous opening scripts,
+the same brain finished 38 of 40. In an earlier experiment without any of the three bonuses or money gifts, two builds
+lost all 17 mixed games between them. To try that setting with today's tactics, replace the `fair:...` line with `fair`.
+
+- Two 1v1 and three 2v2 checks with the release on both sides: all five Mordor armies reached three drummers and
+  ordered several Mumakil forward on the same tick. Two assigned Haradrim or Easterlings to siege. Neither Mordor
+  reached Mumakil in a separate 4v4. These checks ran to elimination or 20 minutes, not to measure win rates.
+- Rohan keeps its stable against Mordor. Elves with fire arrows need a range, which the new opening rarely leaves
+  space for. Forcing a range instead of the third farm lowered Rohan's income in all four matched checks.
+- In one solo skirmish, an allied Mordor answered a Ctrl+B attack ping at the enemy camp within six seconds. The
+  attack lost most of its force on the way. The ally regrouped, then gave up after three minutes. A reply is not a win.
+- A one-human network game on Amon Sul and its replay matched object IDs, types and positions on all 261 frames
+  checked (175–435). This does not establish synchronisation between two human clients.
+
+## Earlier script-only results against the stock Hard AI (25 Dec 2026)
 
 Same map, seed and seats played twice, once with this AI on the tested side and once with stock. Share is the tested
 side's army and buildings as a part of both sides'.
 
 | Suite | Pairs | Share gained | t | Won/lost/undecided | Stock on the same side |
 |---|---|---|---|---|---|
-| **Current AI** (`pro-ai.txt`, no free power points): 2v2, mixed teams, called at a 2:1 lead | 32 | +0.194 | 5.5 | 27/0/5 | 7/7/18 |
+| No free power points: 2v2, mixed teams, called at a 2:1 lead | 32 | +0.194 | 5.5 | 27/0/5 | 7/7/18 |
 | First release: 2v2, mixed teams, called at a 2:1 lead | 32 | +0.197 | 5.7 | 28/0/4 | 7/7/18 |
 | 2v2, Good against Evil, 30 minutes | 40 | +0.154 | 3.2 | 17/3/20 | 5/5/30 |
 | 4v4, called at a 2:1 lead | 8 | +0.073 | 3.9 | 4/2/2 | 1/1/6 |
@@ -55,7 +82,7 @@ its client; the server's name and paths are written into both files.
   the current AI. That is how every change is judged.
 - No EA files are in the repository. Licence: GPL-3.0, as Open-BFME-1.
 
-## The native brain against the same AI without it (25 Dec 2026)
+## Earlier native brain against the same scripts without it (25 Dec 2026)
 
 Same scripts on both sides, the brain on for one side only.
 
@@ -64,7 +91,7 @@ Same scripts on both sides, the brain on for one side only.
 | 2v2, mixed teams, Anorien | 32 | +0.178 | 7.1 | 18/0/14 | 5/5/22 |
 | 1v1, Fords of Isen | 24 | +0.064 | 1.9 | 15/7/2 | 12/9/3 |
 
-Rohan gains nothing in 1v1 yet. Choosing targets for archers made them worse than the engine's own choice (`counter_fire`, off).
+Rohan showed no gain in that 1v1 test. Choosing targets for archers made them worse than the engine's own choice (`counter_fire`, off).
 
 Against the original Hard AI, 2v2 on Anorien, Good against Evil, full 30 minutes, 40 pairs: share +0.360 (t 7.7), won 28,
 lost 0, undecided 12; the original AI on the same side won 5, lost 5. Evil won 20 of 20, Good 8 of 20.

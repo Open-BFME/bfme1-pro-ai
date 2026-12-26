@@ -1,6 +1,6 @@
 # BFME 1 Pro AI
 
-A Hard skirmish AI for The Battle for Middle-earth (Patch 2.22) that plays more like a good person and cheats less.
+A Hard skirmish AI for The Battle for Middle-earth (Patch 2.22) that plays more like a human player and cheats less.
 It is one mod file plus a patched copy of the game's exe; your own game stays as it is.
 
 | | Original AI | Pro AI |
@@ -9,7 +9,7 @@ It is one mod file plus a patched copy of the game's exe; your own game stays as
 | Recruits heroes | ✅ | ✅ |
 | Uses hero abilities and spell powers | ✅ | ✅ |
 | Defends its own base | ✅ | ✅ |
-| Responds to your pings | ❌ | ✅ |
+| Answers your pings and brings siege engines to attack a base | ❌ | ✅ |
 | Pings you when it attacks or needs help | ❌ | ✅ |
 | Combines battalions | ❌ | ✅ |
 | Attacks as one army instead of a trickle | ❌ | ✅ |
@@ -23,19 +23,22 @@ It is one mod file plus a patched copy of the game's exe; your own game stays as
 | Keeps heroes behind the army, and pulls them out when hurt | ❌ | ✅ |
 | Sells buildings it no longer needs | ❌ | ✅ |
 | Switches strategy during the match | ❌ | ✅ |
-| Mordor's trolls rush together, with three drummers behind them | ❌ | ✅ |
+| Mordor groups trolls around their drummers | ❌ | ✅ |
+| Mordor charges with several Mumakil together | ❌ | ✅ |
+| Fights without Hard's extra damage and armour | ❌ | ✅ |
 | Buys upgrades for its whole army | ❌ | ✅ |
 | Heals hurt troops at Wells | ❌ | ✅ |
 | Raids farms and lumber mills | ❌ | ✅ |
 | Builds a Well and statue on an outpost for its allies | ❌ | ✅ |
 | Comes to help an ally under attack | ❌ | ✅ |
 
-The fighting is done by a brain inside the game that orders battalions one by one, as a player does. It sees only what
-its player can see and gives at most 150 orders a minute. With it the same AI won 18 and lost 0 of 32 test matches against
-itself without it. Against the original Hard AI: 28 won, 0 lost, 12 undecided after 30 minutes.
+Against the original Hard AI in 40 Good vs Evil 2v2 matches, Pro AI won 24 and lost 0. The other 16 were still
+running at 30 minutes. It keeps Hard's faster production and income (150%) and money gifts, but not its combat bonuses.
 
 Also:
 
+- Retakes lost farms and chases raiders away from buildings.
+- Keeps attacking after losing its citadel.
 - Never summons units inside a base, and gets powers no earlier than a fast player would.
 - Fixes Gondor sometimes playing its early-game plan for the whole match.
 - Fixes Mordor saving power points forever for a power it could not reach.
@@ -43,8 +46,6 @@ Also:
 - Fixes Saruman restarting his spells before they go off.
 - Fixes summoned Rangers standing idle.
 - Fixes a rare game crash when battalions combine.
-
-The only cheats left are EA's own Hard bonuses (150% production and damage, some free money). We want those gone too.
 
 ## Play
 

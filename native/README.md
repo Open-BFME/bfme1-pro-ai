@@ -2,7 +2,7 @@
 
 Scripts order whole teams every few seconds and know only counts. What a player does with his army (which battalion goes
 where, formation, targets, abilities, pulling back) is C++ that runs inside the game's logic, for every Hard AI player,
-once a second. It sees what that player sees (fog of war, stealth) and gives at most 150 orders a minute.
+once a second. It sees what that player sees (fog of war, stealth) and has a budget of 150 orders a minute, with up to 25 saved for a burst.
 
 ## Play with it
 
@@ -17,7 +17,7 @@ the same mod. The patched exe also lets you place beacons with Ctrl+B in Solo Pl
 ## Write a behaviour
 
 `brain.h` is the whole API, with comments. A behaviour is one function in `behaviours/NAME.cpp` and one line in
-`behaviours/list.h` (name, function, priority, on or off). This one, not in the list yet, keeps two
+`behaviours/list.h` (name, function, priority, on or off). This simplified version of `drummers` keeps two
 Drummer Trolls with the other trolls:
 
 ```cpp
@@ -64,7 +64,7 @@ What to know:
 - `reachable()` answers for free ground; the spot a building stands on counts as blocked.
 - `base_of()` is the citadel. Buildings you saw earlier but do not see now are not listed: only what is visible counts.
 - The spears (`PIKE`) are recognised by name, as the ini files have no kind for them; add new units in `kind_of()`.
-- At most 16 behaviours, 3000 units and 12,000 soldiers.
+- At most 32 behaviours, 3000 units and 12,000 soldiers.
 
 ## Build and test
 
