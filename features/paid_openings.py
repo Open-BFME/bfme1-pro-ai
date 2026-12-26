@@ -15,8 +15,21 @@ def apply(c,wait=45,bank=400,second=800,third=1200):
         s=need(m,f'a_Skirmish - Init Build - {SCRIPT[f]}');edit_actions(m,lambda n,p:() if n.startswith('BUILD_BASE') else None,only={s.label()})
         s.kids+=leafs(m,'ScriptAction',[('SET_COUNTER','nx_Open',1),('SET_MILLISECOND_TIMER','nx_OpenWait',float(wait))])
         for i,(what,price,(econ,spot,name)) in enumerate(LISTS[f],1):
-            m.add(m.make(f'NX Opening {i} {what}',[ON+[('COUNTER','nx_Open',EQ,i),('PLAYER_HAS_CREDITS',price,LE,ME),('CAN_BUILD_AT_BASE',ME,SITE)]],
-                         [('BUILD_BASE_BUILDING_PER_TACTICAL_MARKER',what,econ,spot,SITE,name),('INCREMENT_COUNTER',1,'nx_Open'),('SET_COUNTER','nx_OpenSave',0)],every=1,hard_only=True))
+            step=ON+[('COUNTER','nx_Open',EQ,i)]
+            advance=[('INCREMENT_COUNTER',1,'nx_Open'),('SET_COUNTER','nx_OpenSave',0)]
+            when=step+[('PLAYER_HAS_CREDITS',price,LE,ME),('CAN_BUILD_AT_BASE',ME,SITE)]
+            order=[('BUILD_BASE_BUILDING_PER_TACTICAL_MARKER',what,econ,spot,SITE,name)]
+            if c.has('well') and what==f+'Well':
+                # An unfinished Well is not yet owned. Share the builder's cooldown and honour either home order, not a forward Well.
+                orders=('nx_WellBuilt','nx_Built_FarmToWell')
+                when+=[('COUNTER','nx_Swap',EQ,0)]+[('COUNTER',k,EQ,0) for k in orders]
+                order+=[('SET_MILLISECOND_TIMER','nx_WellDue',45.0),('INCREMENT_COUNTER',1,'nx_WellBuilt')]
+                m.add(m.make('NX Opening Well Ordered',[step+[('COUNTER',k,GT,0)] for k in orders],advance,hard_only=True))
+                # The independent builder can fill the last plot before the statue or final farm is affordable.
+                full=ON+[('COUNTER','nx_Open',GE,i-1),('COUNTER','nx_Open',LE,len(LISTS[f])),('COUNTER','nx_PlotFree',EQ,0)]
+                m.add(m.make('NX Opening Well Full',[full+[('COUNTER',k,GT,0)] for k in orders],
+                             [('SET_COUNTER','nx_Open',len(LISTS[f])+1),('SET_COUNTER','nx_OpenSave',0)],hard_only=True))
+            m.add(m.make(f'NX Opening {i} {what}',[when],order+advance,every=1,hard_only=True))
             # soldiers wait for a dear building, but not before the first ones have left for the plots
             if price>400:m.add(m.make(f'NX Opening {i} Save',[ON+[('COUNTER','nx_Open',EQ,i),('TIMER_EXPIRED','nx_OpenWait'),('CAN_BUILD_AT_BASE',ME,SITE)]],[('SET_COUNTER','nx_OpenSave',price)],els=[('SET_COUNTER','nx_OpenSave',0)],every=2,hard_only=True))
         # The stock builder wants 1,200 and 2,000 in the bank from tech 2 and 3 on, which an honest AI never has: it would stop building for good.
