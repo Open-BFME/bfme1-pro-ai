@@ -1,7 +1,9 @@
 """Offline: python3 -m unittest bench.test_launcher (no game or Wine required)."""
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import stat
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
@@ -10,6 +12,47 @@ import big
 import compatibility as compat
 from launcher import Launcher, LINK, MOD, ORIGINAL, PATCHED, registered_game, version
 import package_windows
+
+
+class WineDriveTest(unittest.TestCase):
+    def test_only_wine_z_mount_at_unix_root_is_allowed(self):
+        root = PureWindowsPath('Z:/')
+        shortcut = root / 'Downloads' / LINK
+        mount = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                                st_reparse_tag=0xA0000003)
+        directory = SimpleNamespace(st_mode=stat.S_IFDIR)
+        entries = {root: mount}
+
+        class WindowsPath(PureWindowsPath):
+            def lstat(self):
+                return entries.get(self, directory)
+
+            def resolve(self, *, strict):
+                return self
+
+        wine = MagicMock()
+        with patch('sys.platform', 'win32'), patch('ctypes.windll', wine, create=True), \
+                patch.object(WindowsPath, 'samefile', return_value=True, create=True) as same:
+            compat.check_path(WindowsPath(shortcut))
+            same.assert_called_once_with('\\\\?\\unix\\')
+            for part in (shortcut.parent, shortcut, root / ORIGINAL, root / MOD):
+                entries[part] = mount
+                with self.assertRaisesRegex(ValueError, 'link or junction'):
+                    compat.check_path(WindowsPath(part))
+                del entries[part]
+            with patch.object(mount, 'st_reparse_tag', 0xA000000C):
+                with self.assertRaises(ValueError):
+                    compat.check_path(WindowsPath(shortcut))
+            same.return_value = False
+            with self.assertRaises(ValueError):
+                compat.check_path(WindowsPath(shortcut))
+            same.return_value = True
+            entries[PureWindowsPath('C:/')] = mount
+            with self.assertRaises(ValueError):
+                compat.check_path(WindowsPath('C:/Downloads'))
+            del wine.ntdll.wine_get_version
+            with self.assertRaises(ValueError):
+                compat.check_path(WindowsPath(shortcut))
 
 
 class MapsTest(unittest.TestCase):
@@ -181,6 +224,7 @@ class LauncherTest(unittest.TestCase):
             self.app.play()
         data = json.loads(self.app.settings.read_text())
         del data['shortcut']
+        data['enabled'] = False
         self.app.settings.write_text(json.dumps(data))
         app = Launcher(self.home, self.helper)
         self.assertFalse(app.enabled)

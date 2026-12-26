@@ -28,13 +28,28 @@ BASE = {
 }
 
 
+def wine_z_drive(path):
+    if sys.platform != 'win32' or path.anchor.upper() != 'Z:\\':
+        return False
+    import ctypes
+    return hasattr(ctypes.windll.ntdll, 'wine_get_version')
+
+
 def check_path(path):
+    wine_z = wine_z_drive(path)
     for part in (*reversed(path.parents), path):
         try:
             info = part.lstat()
         except FileNotFoundError:
             continue
-        if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        reparse = getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        # Wine 11 reports the Unix filesystem root itself as a mount point.
+        if (wine_z and part.parent == part and reparse and stat.S_ISDIR(info.st_mode)
+                and getattr(info, 'st_reparse_tag', 0) in (0, 0xA0000003)
+                and part.samefile('\\\\?\\unix\\')):
+            continue
+        # Older Wine can follow a Unix symlink even in lstat().
+        if stat.S_ISLNK(info.st_mode) or reparse or (wine_z and part.resolve(strict=True) != part):
             raise ValueError(f'Choose a real local path, not a link or junction: {part}')
 
 

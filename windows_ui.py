@@ -49,14 +49,14 @@ def template():
         (0x82, 0, 12, 57, 306, 15, STATUS, ''),
         ('msctls_progress32', 1, 12, 73, 306, 7, PROGRESS, ''),
         (0x80, 0x10000, 12, 88, 306, 24, TOGGLE, 'Turn Pro AI O&N'),
-        (0x82, 0, 12, 123, 306, 24, -1, 'To play, open the “BFME 1 Pro AI” shortcut next to this launcher.\nON / OFF only controls that shortcut. Your usual shortcuts stay unchanged.'),
-        (0x80, 0x10000, 12, 158, 95, 17, REMOVE, '&Remove Pro AI'),
-        (0x80, 0x10000, 116, 158, 98, 17, SETUP, 'Rebuild / &Update'),
-        (0x80, 0x10001, 223, 158, 95, 17, 2, '&Close'),
+        (0x82, 0, 12, 123, 306, 14, -1, 'Open BFME 1 Pro AI normally.'),
+        (0x80, 0x10000, 12, 146, 95, 17, REMOVE, '&Remove Pro AI'),
+        (0x80, 0x10000, 116, 146, 98, 17, SETUP, 'Rebuild / &Update'),
+        (0x80, 0x10001, 223, 146, 95, 17, 2, '&Close'),
     ]
     def text(s):
         return (s + '\0').encode('utf-16le')
-    buf = struct.pack('<IIH4hHH', 0x80c808c0, 0, len(controls), 0, 0, 330, 190, 0, 0)
+    buf = struct.pack('<IIH4hHH', 0x80c808c0, 0, len(controls), 0, 0, 330, 178, 0, 0)
     buf += text(TITLE) + struct.pack('<H', 10) + text('Segoe UI')
     for cls, style, x, y, w, h, ident, label in controls:
         buf += b'\0' * (-len(buf) % 4)
@@ -124,7 +124,8 @@ class Window:
             except Exception as settings_error:
                 self.app = None
                 self.error = f'Cannot load {HOME / "launcher.json"}: {settings_error}'
-            self.status = 'Check the files, then retry or use Browse.'
+            self.status = ('Check the files and retry. Remove Pro AI before changing folders.'
+                           if self.app and self.app.files else 'Check the files, then retry or use Browse.')
         finally:
             user.PostMessageW(self.hwnd, DONE, 0, 0)
 

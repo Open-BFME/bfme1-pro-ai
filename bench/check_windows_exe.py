@@ -33,5 +33,5 @@ if __name__ == '__main__':
     manifest = resources[24][0].directory.entries[0].data.struct
     assert b'level="asInvoker"' in pe.get_data(manifest.OffsetToData, manifest.Size)
     version = pe.FileInfo[0][0].StringTable[0].entries
-    assert version[b'ProductName'] == b'BFME 1 Pro AI' and version[b'ProductVersion'] == b'0.1.2'
+    assert version[b'ProductName'] == b'BFME 1 Pro AI' and version[b'ProductVersion'] == b'0.1.3'
     print(f'Windows GUI, asInvoker, no overlay, {len(expected)} verified files: {exe.name}')
