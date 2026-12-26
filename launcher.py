@@ -157,9 +157,9 @@ class Launcher:
         base = base_hashes(self.game)
         present = self.owned()
         if len(present) != 2:
-            raise ValueError('Pro AI files missing. Choose Set up / Update to rebuild them.')
+            raise ValueError('Pro AI files missing. Choose Rebuild / Update to rebuild them.')
         if self.build != version():
-            raise ValueError('Different Pro AI version installed. Choose Set up / Update.')
+            raise ValueError('Different Pro AI version installed. Choose Rebuild / Update.')
         return self.match_code(base)
 
     def toggle(self, enabled):

@@ -10,7 +10,7 @@ from launcher import Launcher, ORIGINAL, version
 user = c.windll.user32
 kernel = c.windll.kernel32
 HOME = Path(os.environ['LOCALAPPDATA']) / 'BFME1-ProAI'
-TITLE = 'BFME 1 - Pro AI'
+TITLE = 'BFME 1 - Pro AI Launcher'
 BROWSE, SETUP, TOGGLE, PLAY, REMOVE, FOLDER, STATUS = range(100, 107)
 INIT, COMMAND, DONE = 0x110, 0x111, 0x8001
 
@@ -18,11 +18,14 @@ INIT, COMMAND, DONE = 0x110, 0x111, 0x8001
 def choose(hwnd):
     class OpenFile(c.Structure):
         _fields_ = [(key, c.c_uint) for key in 'size owner instance filter custom capacity index file length'.split()] + [
-            ('file_title', c.c_void_p), ('max_title', c.c_uint), ('dir', c.c_void_p),
+            ('file_title', c.c_void_p), ('max_title', c.c_uint), ('dir', c.c_wchar_p),
             ('title', c.c_wchar_p), ('flags', c.c_uint), ('unused', c.c_byte * 32)]
     path = c.create_unicode_buffer(1024)
     pattern = c.create_unicode_buffer('BFME 1 (lotrbfme.exe)\0lotrbfme.exe\0')
-    dialog = OpenFile(owner=hwnd, filter=c.addressof(pattern), file=c.addressof(path),
+    drive = Path.home().anchor
+    game = Path(drive) / 'BFME1'
+    initial = str(game) if (game / ORIGINAL).is_file() else drive
+    dialog = OpenFile(owner=hwnd, dir=initial, filter=c.addressof(pattern), file=c.addressof(path),
                       length=len(path), title='Select the original lotrbfme.exe (Patch 2.22)',
                       flags=0x1000 | 0x800 | 0x8 | 0x4 | 0x100000)  # no link resolution or cwd change
     dialog.size = c.sizeof(dialog)
@@ -43,16 +46,17 @@ def template():
         (0x81, 0x10880, 12, 30, 235, 15, FOLDER, ''),
         (0x80, 0x10000, 252, 29, 66, 17, BROWSE, '&Browse...'),
         (0x82, 0, 12, 57, 306, 15, STATUS, ''),
-        (0x80, 0x10000, 12, 78, 95, 21, SETUP, '&Set up / Update'),
-        (0x80, 0x10000, 116, 78, 98, 21, TOGGLE, ''),
-        (0x80, 0x10001, 223, 78, 95, 21, PLAY, ''),
+        (0x80, 0x10000, 12, 78, 95, 21, TOGGLE, ''),
+        (0x80, 0x10000, 116, 78, 98, 21, SETUP, 'Rebuild / &Update'),
+        (0x80, 0x10000, 223, 78, 95, 21, PLAY, ''),
         (0x82, 0, 12, 111, 306, 24, -1, 'Different Maps IDs? Use the same 2.22 patch files before playing.\nNot for ranked play. Matching codes cannot guarantee sync.'),
-        (0x80, 0x10000, 12, 141, 95, 17, REMOVE, '&Remove Pro AI'),
-        (0x82, 0, 116, 145, 206, 12, -1, 'OFF starts the original game without a mod.'),
+        (0x80, 0x10000, 12, 161, 95, 17, REMOVE, '&Remove Pro AI'),
+        (0x82, 0, 12, 141, 306, 12, -1, 'ON / OFF only affects Play here. Your usual shortcut stays unchanged.'),
+        (0x80, 0x10001, 223, 161, 95, 17, 2, '&Close'),
     ]
     def text(s):
         return (s + '\0').encode('utf-16le')
-    buf = struct.pack('<IIH4hHH', 0x80c808c0, 0, len(controls), 0, 0, 330, 169, 0, 0)
+    buf = struct.pack('<IIH4hHH', 0x80c808c0, 0, len(controls), 0, 0, 330, 190, 0, 0)
     buf += text(TITLE) + struct.pack('<H', 10) + text('Segoe UI')
     for cls, style, x, y, w, h, ident, label in controls:
         buf += b'\0' * (-len(buf) % 4)
@@ -72,18 +76,19 @@ class Window:
             user.EnableWindow(user.GetDlgItem(self.hwnd, ident), not self.busy and bool(enabled))
             if title:
                 user.SetDlgItemTextW(self.hwnd, ident, title)
+        button(2, True)
         button(BROWSE, not app.files)
-        button(SETUP, app.game)
-        button(TOGGLE, app.files, 'Turn Pro AI O&FF' if app.enabled else 'Turn Pro AI O&N')
+        button(SETUP, app.files)
+        button(TOGGLE, app.game, 'Turn Pro AI O&FF' if app.enabled else 'Turn Pro AI O&N')
         button(PLAY, app.game and (not app.enabled or self.code), '&Play Pro AI' if app.enabled else '&Play original')
         button(REMOVE, app.files)
         user.SetDlgItemTextW(self.hwnd, FOLDER, str(app.game) if app.game else 'Browse to the original lotrbfme.exe')
         if self.code:
             status = f'Pro AI ON   |   Maps: {self.map_id}   |   Match code: {self.code}'
         elif app.enabled:
-            status = 'Pro AI unavailable. Check the files or choose Set up / Update.'
+            status = 'Pro AI unavailable. Check the files or choose Rebuild / Update.'
         else:
-            status = 'Pro AI OFF     |     ' + ('Original game' if app.files else 'Choose Set up / Update to enable it.')
+            status = 'Pro AI OFF     |     ' + ('Play starts the original game.' if app.files else 'Turn ON to build from your game files.')
         user.SetDlgItemTextW(self.hwnd, STATUS, status)
 
     def run(self, action, folder):
@@ -136,6 +141,8 @@ class Window:
                 return 1
             self.busy = True
             self.refresh()
+            if action == TOGGLE and not self.app.files:
+                action = SETUP
             label = 'Building from your game files. This can take a minute...' if action == SETUP else 'Checking files...'
             user.SetDlgItemTextW(hwnd, STATUS, label)
             Thread(target=self.run, args=(action, folder)).start()
@@ -148,6 +155,8 @@ class Window:
 
 
 if __name__ == '__main__':
+    if not kernel.SetDefaultDllDirectories(0xA00):  # Only the private runtime and System32.
+        raise c.WinError()
     lock = kernel.CreateMutexW(None, False, 'Local\\BFME1-ProAI')
     if not lock or kernel.GetLastError() == 183:
         user.MessageBoxW(None, 'Cannot open another launcher. Close Pro AI and try again.', TITLE, 0x30)

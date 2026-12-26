@@ -189,5 +189,5 @@ class LauncherTest(unittest.TestCase):
 
     def test_refuse_unverified_runtime(self):
         with self.assertRaisesRegex(ValueError, 'SHA-256'):
-            package_windows.package(self.game / ORIGINAL, self.home / 'release.zip')
-        self.assertFalse((self.home / 'release.zip').exists())
+            package_windows.package(self.game / ORIGINAL, self.home / 'Pro-AI-Windows.exe')
+        self.assertFalse((self.home / 'Pro-AI-Windows.exe').exists())
