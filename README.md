@@ -50,11 +50,11 @@ Also:
 
 ## Play on Windows 10/11 x64
 
-1. Get **Pro-AI-Windows.exe** from https://github.com/Open-BFME/bfme1-pro-ai/releases/latest and save it outside BFME. No ZIP to extract, administrator access or Python install needed.
-2. Close BFME and any sync tool. Double-click the EXE, **Browse** to your original `lotrbfme.exe` (supported BFME 1 Patch 2.22, writable folder), then **Turn Pro AI ON**. The first time, Pro AI Launcher builds from your own game files. You can **Close** without starting a game.
-3. When ready, click **Play Pro AI**. Choose **Hard** opponents. For private games check both players have Pro AI ON, the same version, **Maps** ID and **match code**. Use the same map and no other mods. Matching codes are not a sync guarantee. Not for ranked play or Arena.
+1. Get **Pro-AI-Windows.exe** from https://github.com/Open-BFME/bfme1-pro-ai/releases/latest. Keep it in a writable folder outside the game. No ZIP, administrator access or Python install needed.
+2. Close BFME and any sync tool. Open the launcher. It checks for supported BFME 1 Patch 2.22 files automatically. Use **Browse** to choose another `lotrbfme.exe`. Click **Turn Pro AI ON** and wait for the match code.
+3. Open **BFME 1 Pro AI**, the shortcut created next to the launcher. Choose **Hard** opponents. For private games check both players have the same version, **Maps** ID and **match code**. Use the same map and no other mods. Matching codes are not a sync guarantee. Not for ranked play or Arena.
 
-**Turn Pro AI OFF** → **Play original** runs unmodified 2.22. Your usual shortcuts and other clients stay unchanged. **Remove Pro AI** deletes the verified generated files. Close the launcher and delete the downloaded EXE. No Ladder Sync needed. See `docs/windows.md` for updates, troubleshooting and release packaging.
+Neither toggle starts the game. **Turn Pro AI OFF** removes the shortcut and keeps the generated files for next time. Your original shortcuts and other clients stay unchanged. **Remove Pro AI** deletes the verified generated files too. No Ladder Sync needed. See `docs/windows.md` for updates, troubleshooting and release packaging.
 
 ## Build manually (including Linux)
 

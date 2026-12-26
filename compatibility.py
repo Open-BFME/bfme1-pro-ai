@@ -38,7 +38,7 @@ def check_path(path):
             raise ValueError(f'Choose a real local path, not a link or junction: {part}')
 
 
-def digest(path):
+def digest(path, on_chunk=None):
     check_path(path)
     if not path.is_file():
         raise ValueError(f'Missing file: {path}')
@@ -46,14 +46,35 @@ def digest(path):
     with path.open('rb') as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b''):
             h.update(chunk)
+            if on_chunk:
+                on_chunk(len(chunk))
     return h.hexdigest()
 
 
-def base_hashes(game):
+def base_hashes(game, progress=None):
     expected = json.loads(PAYLOAD.read_bytes().split(b'\n', 1)[0])['exe']
     hashes = {}
-    for name, wanted in {ORIGINAL: expected, **BASE}.items():
-        actual = digest(game / name)
+    files = {ORIGINAL: expected, **BASE}
+    if progress:
+        total = done = 0
+        percent = -1
+        for name in files:
+            path = game / name
+            check_path(path)
+            if not path.is_file():
+                raise ValueError(f'Missing file: {path}')
+            total += path.stat().st_size
+
+        def advance(count):
+            nonlocal done, percent
+            done += count
+            current = min(100, done * 100 // max(1, total))
+            if current != percent:
+                percent = current
+                progress(current)
+
+    for name, wanted in files.items():
+        actual = digest(game / name, advance if progress else None)
         allowed = wanted if isinstance(wanted, tuple) else (wanted,)
         if actual not in allowed:
             if name == MAPS:

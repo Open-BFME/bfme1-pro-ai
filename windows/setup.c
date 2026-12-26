@@ -1,4 +1,5 @@
 #define _WIN32_WINNT 0x0A00
+#define COBJMACROS
 #include <windows.h>
 #include <shlobj.h>
 #include <strsafe.h>
@@ -74,8 +75,39 @@ static BOOL stage(void) {
     return TRUE;
 }
 
-static BOOL run(void) {
-    WCHAR command[] = L"pythonw.exe -I -B -X utf8 windows_ui.py";
+static WCHAR shortcut[MAX_PATH];
+static HANDLE link_lock;
+
+// The link re-enters this helper, so a copied shortcut cannot bypass OFF or file checks.
+static BOOL make_link(const WCHAR *helper) {
+    IShellLinkW *link = NULL;
+    IPersistFile *file = NULL;
+    if (FAILED(StringCchPrintfW(shortcut, MAX_PATH, L"%ls\\template.lnk", root)) ||
+        FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) return FALSE;
+    HRESULT hr = CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER,
+                                  &IID_IShellLinkW, (void **)&link);
+    if (SUCCEEDED(hr)) hr = IShellLinkW_SetPath(link, helper);
+    if (SUCCEEDED(hr)) hr = IShellLinkW_SetArguments(link, L"--play-pro-ai");
+    if (SUCCEEDED(hr)) hr = IShellLinkW_QueryInterface(link, &IID_IPersistFile, (void **)&file);
+    if (SUCCEEDED(hr)) hr = IPersistFile_Save(file, shortcut, TRUE);
+    if (file) IPersistFile_Release(file);
+    if (link) IShellLinkW_Release(link);
+    CoUninitialize();
+    if (FAILED(hr)) {
+        SetLastError(hr);
+        return FALSE;
+    }
+    link_lock = CreateFileW(shortcut, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                            FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    return link_lock != INVALID_HANDLE_VALUE;
+}
+
+static BOOL run(BOOL play) {
+    WCHAR helper[MAX_PATH], command[MAX_PATH + 128];
+    DWORD length = GetModuleFileNameW(NULL, helper, MAX_PATH);
+    if (!length || length >= MAX_PATH || (!play && !make_link(helper))) return FALSE;
+    if (FAILED(StringCchPrintfW(command, ARRAYSIZE(command),
+            L"pythonw.exe -I -B -X utf8 windows_ui.py \"%ls\"%ls", helper, play ? L" --play-pro-ai" : L""))) return FALSE;
     STARTUPINFOW startup = { .cb = sizeof startup };
     PROCESS_INFORMATION process;
     if (FAILED(StringCchPrintfW(path, MAX_PATH, L"%ls\\pythonw.exe", root)) ||
@@ -92,6 +124,10 @@ static BOOL run(void) {
 
 static BOOL cleanup(void) {
     BOOL ok = TRUE;
+    if (link_lock) {
+        if (link_lock != INVALID_HANDLE_VALUE) CloseHandle(link_lock);
+        if (!DeleteFileW(shortcut)) ok = FALSE;
+    }
     while (created) {
         unsigned i = --created;
         if (locks[i] && locks[i] != INVALID_HANDLE_VALUE) CloseHandle(locks[i]);
@@ -108,13 +144,14 @@ static BOOL cleanup(void) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE prev, PWSTR args, int show) {
-    (void)instance; (void)prev; (void)args; (void)show;
+    (void)instance; (void)prev; (void)show;
     const WCHAR *error = NULL;
     if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !SetDllDirectoryW(L""))
         error = L"Cannot secure the Windows DLL search path.";
     else if (!ordinary_user()) error = L"Run Pro AI as a normal user, not as administrator.";
+    else if (*args && wcscmp(args, L"--play-pro-ai")) error = L"Unknown Pro AI Launcher option.";
     else if (!stage()) error = L"Cannot prepare the private runtime in Local AppData.";
-    else if (!run()) error = L"Pro AI Launcher could not run. Check the download and try again.";
+    else if (!run(*args != 0)) error = L"Pro AI Launcher could not run. Check the download and try again.";
     DWORD code = GetLastError();
     if (!cleanup() && !error) {
         error = L"Could not clean up the private runtime.";

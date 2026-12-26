@@ -4,11 +4,11 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import big
 import compatibility as compat
-from launcher import Launcher, MOD, ORIGINAL, PATCHED, version
+from launcher import Launcher, LINK, MOD, ORIGINAL, PATCHED, registered_game, version
 import package_windows
 
 
@@ -20,7 +20,7 @@ class MapsTest(unittest.TestCase):
         codes = set()
         for value in (*maps, '0' * 64):
             files = {**compat.BASE, ORIGINAL: expected, compat.MAPS: value}
-            with patch.object(compat, 'digest', side_effect=lambda p: files[p.name]):
+            with patch.object(compat, 'digest', side_effect=lambda p, callback: files[p.name]):
                 if value not in maps:
                     with self.assertRaisesRegex(ValueError, 'Unsupported Patch 2.22 maps'):
                         compat.base_hashes(Path('.'))
@@ -44,11 +44,15 @@ class LauncherTest(unittest.TestCase):
         hashes = {name: compat.digest(self.game / name) for name in self.base}
         payload = root / 'payload.bin'
         payload.write_text(json.dumps({'exe': hashes.pop(ORIGINAL)}))
-        for mock in (patch.object(compat, 'PAYLOAD', payload), patch.object(compat, 'BASE', hashes),
+        self.helper = root / 'Pro-AI-Windows.exe'
+        self.link = root / LINK
+        template = root / 'template.lnk'
+        template.write_bytes(b'shell link')
+        for mock in (patch('launcher.TEMPLATE', template), patch.object(compat, 'PAYLOAD', payload), patch.object(compat, 'BASE', hashes),
                      patch('launcher.generate', return_value=(b'patched game', b'mod'))):
             mock.start()
             self.addCleanup(mock.stop)
-        self.app = Launcher(self.home)
+        self.app = Launcher(self.home, self.helper)
         self.app.select(self.game)
         self.exe, self.mod = self.app.outputs()
 
@@ -58,33 +62,37 @@ class LauncherTest(unittest.TestCase):
 
     @patch('launcher.subprocess.Popen')
     def test_select_setup_repeat_toggle_and_remove(self, start):
-        self.assertFalse(Launcher(self.home).enabled)
+        self.assertFalse(Launcher(self.home, self.helper).enabled)
         code = self.app.install()
         self.assertEqual(self.app.install(), code)
-        app = Launcher(self.home)
+        app = Launcher(self.home, self.helper)
         self.assertEqual(app.game, self.game)
         self.assertEqual(code, app.code())
         with patch.dict(os.environ, BFME_BRAIN='0', BFME_BRAINPLAYERS='3', BFME_LOG='file'):
-            app.play(code)
+            app.play()
         self.assertEqual(start.call_args.args[0], [str(self.exe), '-mod', str(self.mod)])
         self.assertEqual(start.call_args.kwargs['cwd'], self.game)
         self.assertNotIn('BFME_BRAIN', start.call_args.kwargs['env'])
         app.toggle(False)
-        Launcher(self.home).play(None)
-        self.assertEqual(start.call_args.args[0], [str(self.game / ORIGINAL)])
-        self.assertEqual(start.call_args.kwargs['cwd'], self.game)
+        self.assertFalse(self.link.exists())
+        with self.assertRaisesRegex(ValueError, 'OFF'):
+            Launcher(self.home, self.helper).play()
+        start.assert_called_once()
         self.assertEqual(app.toggle(True), code)
+        start.assert_called_once()
+        self.assertEqual(self.link.read_bytes(), b'shell link')
         with self.assertRaisesRegex(ValueError, 'Remove'):
             app.select(self.game)
         extra = self.home / 'unrelated'
         extra.touch()
         app.remove()
         self.assertTrue(extra.exists())
+        self.assertFalse(self.link.exists())
         self.assertFalse(any(p.exists() for p in app.outputs()))
-        self.assertFalse(Launcher(self.home).enabled)
+        self.assertFalse(Launcher(self.home, self.helper).enabled)
 
     @patch('launcher.subprocess.Popen')
-    def test_bad_selection_and_stale_base_block_both_modes(self, start):
+    def test_bad_selection_and_stale_base_block_launch(self, start):
         with self.assertRaisesRegex(ValueError, 'Missing file'):
             self.app.select(self.home / 'not a game')
         self.app.install()
@@ -92,10 +100,10 @@ class LauncherTest(unittest.TestCase):
             path = self.game / name
             path.write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, name):
-                self.app.play(None)
+                self.app.play()
             self.app.toggle(False)
-            with self.assertRaisesRegex(ValueError, name):
-                self.app.play(None)
+            with self.assertRaisesRegex(ValueError, 'OFF'):
+                self.app.play()
             with self.assertRaisesRegex(ValueError, name):
                 self.app.install()
             path.write_bytes(self.base[name])
@@ -111,11 +119,98 @@ class LauncherTest(unittest.TestCase):
             other = compat.digest(path)
             with patch.dict(compat.BASE, {compat.MAPS: (compat.BASE[compat.MAPS], other)}):
                 with self.assertRaisesRegex(ValueError, 'compare match codes'):
-                    self.app.play(code)
+                    self.app.play()
                 self.assertEqual(self.app.map_id, other[:8].upper())
         finally:
             path.write_bytes(self.base[compat.MAPS])
         start.assert_not_called()
+
+    @patch('launcher.registered_game')
+    def test_detect_registry_default_and_saved_selection(self, registered):
+        first = self.home.parent / 'first'
+        for reg, default in [(self.game, self.game), (None, self.game), (self.game, first / 'absent')]:
+            registered.return_value = reg
+            with patch('launcher.DEFAULT_GAME', default):
+                app = Launcher(first, self.helper)
+                app.detect()
+                self.assertEqual(app.game, self.game)
+                self.assertFalse(app.enabled)
+                self.assertFalse(self.link.exists())
+                self.assertFalse(self.exe.exists())
+                app.settings.unlink()
+        registered.reset_mock()
+        self.app.detect()
+        registered.assert_not_called()
+
+    @patch('launcher.registered_game')
+    def test_detect_ambiguous_missing_unsupported_and_stale(self, registered):
+        app = Launcher(self.home.parent / 'first', self.helper)
+        absent = self.home / 'missing'
+        registered.return_value = None
+        with patch('launcher.DEFAULT_GAME', absent):
+            self.assertIn('not found', app.detect())
+        with patch('launcher.DEFAULT_GAME', self.game):
+            registered.return_value = absent
+            self.assertIn('Two possible', app.detect())
+        with patch('launcher.DEFAULT_GAME', absent):
+            with self.assertRaisesRegex(ValueError, 'Missing file'):
+                app.detect()
+            bad = self.home / ORIGINAL
+            bad.write_bytes(b'invalid')
+            registered.return_value = self.home
+            with self.assertRaisesRegex(ValueError, 'Unsupported'):
+                app.detect()
+        self.assertFalse(app.settings.exists())
+
+    def test_registry_32bit_and_invalid_values(self):
+        reg = MagicMock(REG_SZ=1, KEY_READ=4, KEY_WOW64_32KEY=8)
+        with patch.dict('sys.modules', winreg=reg):
+            reg.QueryValueEx.return_value = ('C:\\BFME1\\', 1)
+            self.assertEqual(registered_game(), Path('C:\\BFME1\\'))
+            self.assertEqual(reg.OpenKey.call_args.args[-1], 12)
+            for value in ('', 'relative', r'C:\..\path', r'\\server\game', 'C:relative', '"C:\\game"'):
+                reg.QueryValueEx.return_value = (value, 1)
+                with self.assertRaisesRegex(ValueError, 'Invalid'):
+                    registered_game()
+
+    @patch('launcher.subprocess.Popen')
+    def test_existing_install_without_shortcut_and_missing_or_changed_shortcut(self, start):
+        code = self.app.install()
+        self.link.unlink()
+        with self.assertRaisesRegex(ValueError, 'missing'):
+            self.app.play()
+        data = json.loads(self.app.settings.read_text())
+        del data['shortcut']
+        self.app.settings.write_text(json.dumps(data))
+        app = Launcher(self.home, self.helper)
+        self.assertFalse(app.enabled)
+        self.assertEqual(app.toggle(True), code)
+        self.link.write_bytes(b'foreign')
+        for action in (app.play, app.remove, app.install):
+            with self.assertRaisesRegex(ValueError, 'owned shortcut'):
+                action()
+        self.assertEqual(self.link.read_bytes(), b'foreign')
+        self.assertTrue(self.exe.exists())
+        start.assert_not_called()
+
+    def test_shortcut_collision_and_links(self):
+        self.link.touch()
+        with self.assertRaisesRegex(ValueError, 'owned shortcut'):
+            self.app.install()
+        self.link.unlink()
+        self.link.symlink_to(self.game / ORIGINAL)
+        with self.assertRaisesRegex(ValueError, 'link'):
+            self.app.install()
+        self.assertFalse(self.exe.exists())
+
+    def test_progress_is_monotonic_and_reaches_the_build_stage(self):
+        events = []
+        app = Launcher(self.home, self.helper, lambda label, percent: events.append((label, percent)))
+        app.install()
+        self.assertTrue(any(label.startswith('Building') for label, _ in events))
+        amounts = [percent for _, percent in events]
+        self.assertEqual(amounts, sorted(amounts))
+        self.assertTrue(any(0 < percent < 30 for percent in amounts))
 
     def test_missing_exe_sync_and_build_update(self):
         code = self.app.install()
@@ -170,7 +265,7 @@ class LauncherTest(unittest.TestCase):
         with patch.object(Path, 'open', fail), self.assertRaisesRegex(PermissionError, 'protected'):
             self.app.install()
         self.assertFalse(self.exe.exists())
-        self.assertFalse(Launcher(self.home).enabled)
+        self.assertFalse(Launcher(self.home, self.helper).enabled)
         self.assertEqual(list(self.home.iterdir()), [self.app.settings])
 
     def test_archive_order_and_fingerprint(self):

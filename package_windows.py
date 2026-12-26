@@ -36,7 +36,7 @@ def package(runtime, output):
         subprocess.run([MINGW + 'windres', 'setup.rc', '-O', 'coff', '-o', 'setup.res'], cwd=work, check=True)
         subprocess.run([MINGW + 'gcc', '-Os', '-Wall', '-Wextra', '-Werror', '-municode', '-mwindows',
                         '-static', '-s', '-Wl,--no-insert-timestamp,--nxcompat,--dynamicbase', 'setup.c',
-                        'setup.res', '-lole32', '-lshell32', '-o', 'setup.exe'], cwd=work, check=True)
+                        'setup.res', '-lole32', '-lshell32', '-luuid', '-o', 'setup.exe'], cwd=work, check=True)
         with output.open('xb') as dest:
             dest.write((work / 'setup.exe').read_bytes())
     print(hashlib.sha256(output.read_bytes()).hexdigest(), output)

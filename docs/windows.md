@@ -2,16 +2,17 @@
 
 Download **Pro-AI-Windows.exe** from Releases. Save it outside the game folder and double-click it. Pro AI Launcher runs directly: no archive to extract, console, separate Python installation or runtime download. Use a normal user account. Don't disable Windows protections if blocked.
 
-1. Start with a working BFME 1 **Patch 2.22** on Windows 10/11 x64 with standard 32-bit app support. Close the game and any sync tool. You need write access to the game folder.
-2. **Browse** to the original `lotrbfme.exe` and click **Turn Pro AI ON**. The first time it builds from your own game files. Wait for **Pro AI ON** and a match code. You can **Close** now. Turning it on does not start the game.
-3. When ready, click **Play Pro AI**. Choose Hard AI. For private games compare the version, Maps ID and match code first. Use the same map and no other mods. Matching codes cannot guarantee sync. The tool does not arrange matchmaking, connect networks or configure other clients. Native Windows, Freeplay and two-human multiplayer are unverified. Not for ranked play or Arena.
+1. Start with a working BFME 1 **Patch 2.22** on Windows 10/11 x64 with standard 32-bit app support. Close the game and any sync tool. Use writable folders for the game and the launcher.
+2. The launcher remembers your selection. On first run it checks the 32-bit Windows `InstallPath` registration and `C:\BFME1`. It verifies the game files before accepting the folder. If the folder is missing, ambiguous or unsupported, use **Browse** to select the original `lotrbfme.exe`.
+3. **Turn Pro AI ON**. The first time, wait while the launcher builds from your files. When the match code appears you can close the launcher. Neither ON nor OFF starts the game.
+4. To play, open the **BFME 1 Pro AI** shortcut beside the downloaded EXE. Choose Hard AI. For private games compare the version, Maps ID and match code first. Use the same map and no other mods. Matching codes cannot guarantee sync. Native Windows and two-human multiplayer are unverified. Not for ranked play or Arena.
 
 ## What changes
 
-- Setup builds `lotrbfme-proai.exe` beside the original. `%LOCALAPPDATA%\BFME1-ProAI` holds `pro.All.big` and `launcher.json` (selection, mode and file receipt). The original executable, archives, options, saves, Workshop, Ladder and Arena are not edited.
-- **Turn Pro AI OFF** → **Play original** starts unmodified 2.22. ON/OFF controls the next Play action in this tool, not your existing shortcuts or other clients. Only **Play Pro AI** uses the separate EXE and `-mod`.
-- **Update:** close the game and previous launcher, then use the new EXE. It recognizes the v0.1.0 ZIP's settings and generated files; the AI build is unchanged in v0.1.1. If the separate EXE is missing after a sync, use **Rebuild / Update**. Unsupported builds or files that have changed are refused, not overwritten. Inspect and move aside conflicts yourself. Use real local folders, not links or junctions.
-- **Uninstall or switch folders:** close BFME and choose **Remove Pro AI**. This removes only matching generated files, retaining the folder selection in OFF mode. To finish uninstalling, close Pro AI Launcher, delete the downloaded EXE and remove the remaining `launcher.json` from the location above. You can download the launcher again to run Remove. No Ladder Sync needed.
+- ON creates `BFME 1 Pro AI.lnk` beside the launcher, not on the desktop unless that's where you keep the EXE. Leave the EXE there. The shortcut calls the launcher to recheck ON, game files and the match code, then runs `lotrbfme-proai.exe` beside the original with the absolute `-mod` path. The launcher stores `pro.All.big` and `launcher.json` in `%LOCALAPPDATA%\BFME1-ProAI`.
+- **Turn Pro AI OFF** removes that shortcut but keeps generated files. Your original shortcuts still start your normal game. The toggle doesn't affect an open game, Workshop, Arena, Freeplay or other clients. No originals, saves or game options are edited.
+- **Update:** close the previous launcher. The v0.1.0 and v0.1.1 game files and selection are recognized. Choose **Turn Pro AI ON** to add the new shortcut; no rebuild is needed for the same AI. If the launcher moves or the shortcut disappears, switch OFF and ON again. If a sync removes the generated EXE, use **Rebuild / Update**. This rebuilds and turns ON. Changed or foreign files are refused; inspect and move aside any conflicts before retrying. Use real local folders, not links or junctions.
+- **Uninstall or switch game folders:** close BFME and choose **Remove Pro AI**. This removes the verified shortcut and generated files, retaining the folder selection in OFF mode. To finish uninstalling, close Pro AI Launcher, delete the downloaded EXE and remove the remaining `launcher.json` from the location above. No Ladder Sync needed.
 
 ## Different match codes?
 
