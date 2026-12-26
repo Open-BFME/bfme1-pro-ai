@@ -180,6 +180,8 @@ static void lead(int body, float gx, float gy, float brave, int more, int wished
     int storm = to_goal < AT_BASE && strength > STRONGER;
     int sweep = attacks && strength > FAR_STRONGER;           // everybody attacks towards the goal, whoever is in the way
     int hurry = wished && (foe.found < FEW || (strength > 4 && to_foe > 150));
+    // FIGHT can outlast contact by five seconds. Keep the last target until we see another or sweep to the goal.
+    int has_target = sweep || foe.found;
     if (hurry) foe.found = 0;
     int age = (frame() - b[P_SINCE]) / 5;
     if (b[P_SINCE] == 0) change(b, MARCH, body, &c, 0);
@@ -210,7 +212,7 @@ static void lead(int body, float gx, float gy, float brave, int more, int wished
     int fresh = b[P_SINCE] == frame(), leaving = base_of(me(), &hx, &hy) && gap(c.x, c.y, hx, hy) < 900;   // round the own walls the straight distance says nothing
     age = (frame() - b[P_SINCE]) / 5;
     if (sweep) { foe.x = gx; foe.y = gy; }
-    if (b[P_MODE] == FIGHT && (fresh || gap((float)b[P_X], (float)b[P_Y], foe.x, foe.y) > 200)) { b[P_X] = whole(foe.x); b[P_Y] = whole(foe.y); }
+    if (b[P_MODE] == FIGHT && has_target && (fresh || gap((float)b[P_X], (float)b[P_Y], foe.x, foe.y) > 200)) { b[P_X] = whole(foe.x); b[P_Y] = whole(foe.y); }
     // Nobody left to fight at the goal, or only the few who have just been trained: tear it down. In both cases every battalion
     // does the same: it hits the building unless an enemy is beside it.
     int *begun = &player_note()->v[P_HOUSE];
