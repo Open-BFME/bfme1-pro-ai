@@ -22,7 +22,8 @@ static int siege_worth(const Unit *b, int shut) {
         if (named(b, LIST_OF[i].part)) return LIST_OF[i].worth < 0 ? (shut ? 75 : 0) : LIST_OF[i].worth + (LIST_OF[i].worth && b->hp < 1000 ? 30 : 0);
     return b->hp < 1000 ? 80 : 50;
 }
-static int siege_enemy_base(float x, float y, float *bx, float *by) {        // the enemy citadel nearest to here
+static int siege_enemy_base(float x, float y, float *bx, float *by) {        // the place a human ally wants attacked, or the enemy citadel nearest to here
+    if (attack_wished(bx, by)) return 1;
     int friends = 1 << me(), found = 0;
     float least = 0, kx, ky;
     for (Unit *u = 0; (u = next(u, FRIEND, ARMY | BUILDING | WORKER)) != 0;) friends |= 1 << u->player;
@@ -143,13 +144,14 @@ static void siege() {
     float seen = siege_strength(0, 0, 1e6f, ENEMY), before = p->v[S_SEEN] * 0.995f;
     p->v[S_SEEN] = whole(seen > before ? seen : before);
     int winning = frame() > 3000 && siege_strength(0, 0, 1e6f, OWN) > 3.0f * p->v[S_SEEN];
-    siege_gather(&s, winning);
-    if (s.engines == 0) return;
     float hx, hy, ex, ey;
+    int wished = attack_wished(&ex, &ey);
+    siege_gather(&s, winning || wished);
+    if (s.engines == 0) return;
     int home = base_of(me(), &hx, &hy), enemy = siege_enemy_base(s.x, s.y, &ex, &ey);
     if (frame() < p->v[S_BACK]) { siege_back(&s, (float)p->v[S_WX], (float)p->v[S_WY]); return; }
     float foes = siege_strength(s.x, s.y, 450, ENEMY), friends = siege_strength(s.x, s.y, 450, FRIEND);
-    if (s.engines < 2 || (!winning && s.guards == 0 && friends < 1500)) {     // they wait for each other and for a guard
+    if ((s.engines < 2 && !wished) || (!winning && s.guards == 0 && friends < 1500)) {     // they wait for each other and for a guard
         siege_say("waits", &s, 1, 0);
         for (i = 0; i < s.engines; ++i) {
             Unit *u = s.engine[i], *e = nearest(u->x, u->y, u->range, ENEMY, ARMY | BUILDING);

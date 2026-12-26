@@ -1,6 +1,6 @@
 from core import *
 import re
-DOC='beacons between the AI and human allies: its army goes for `hold` seconds where a human ally puts a beacon (twice as long to attack there if it is an enemy place, else to hold it), and it marks its own pushes and calls for help with a beacon, at most one in `gap` seconds; games without a human ally are unchanged'
+DOC='beacons between the AI and human allies: its army holds a friendly spot for `hold` seconds or gathers for an attack on an enemy place, with siege engines following the attack, and it marks its own pushes and calls for help with a beacon, at most one in `gap` seconds; games without a human ally are unchanged'
 ORDER=170                                 # after every feature that starts a push
 NEEDS=('target','mass','retreat')
 # A beacon lives 8 s and scripts cannot tell an old one from a new one, so the human's own script library (it runs for every human, in
@@ -51,10 +51,10 @@ def react(c,m,f,hold,siege,again):
           # free plot or outpost, because the stock AI buys every place whose flag it holds as soon as it has the money.
           *[sub(f'Foe {x}',[[('DISTANCE_BETWEEN_OBJ','NX_PING',x,LT,float(far)),('NAMED_OWNED_BY_PLAYER',x,EN)]],[('SET_COUNTER','nx_PingAttack',1)]) for x,far in FLAGS.items()],
           # with enemies in its own base it stays, unless the beacon is there
-          sub('Accept',[[('UNIT_THREAT_LEVEL','AI_BASE',LT,float(siege),900.0)],[('DISTANCE_BETWEEN_OBJ','NX_PING','AI_BASE',LT,1500.0)]],
+          sub('Accept',[[('UNIT_THREAT_LEVEL','AI_BASE',LT,float(siege),900.0)],[('DISTANCE_BETWEEN_OBJ','NX_PING','AI_BASE',LT,1500.0)],[('COUNTER','nx_Brain',EQ,1)]],     # the native brain fights at home first and goes then
               [('TEAM_DELETE',PLACE),('TEAM_DELETE','NXPing Beacon'),timer('Act',.5),('ENABLE_SCRIPT','NXPing Act')],[count('Refused')]+at('AI_BASE')),
           make('Act',[[over('Act')]],[(AT,PLACE,'NX_PING'),('SET_FLAG','nx_PingOn',1),('SET_COUNTER','nx_PingGo',1),timer('Over',hold),timer('Again',again),('SET_COUNTER','nx_Dest',PING)]+wait(hold)+([('SET_COUNTER','nx_RallyLeft',80)] if c.has('rally') else [])
-               +call('Halt')+[('CALL_SUBROUTINE','Launch Attack '),count('Obeyed')]+call('Attack','Hunters','Answer'),oneshot=True,active=False),
+               +call('Halt')+[('CALL_SUBROUTINE','Launch Attack '),count('Obeyed')]+call('Attack','Hunters','Answer Now'),oneshot=True,active=False),
           sub('Halt',ALWAYS,[halt(t) for t in(HUNT,*ARMY)]),
           # an enemy base can be a minute's march away, and the push after this one follows it there
           sub('Attack',[[attack]],[timer('Over',3*hold),('SET_MILLISECOND_TIMER','nx_HelpHold',3.0*hold),('SET_MILLISECOND_TIMER','nx_Regroup',float(hold))]),
@@ -72,6 +72,10 @@ def announce(c,m,f,gap):
     # an enemy would see a beacon made by a script, so against humans the AI keeps quiet
     quiet=[('FLAG','nx_PingAlly',1),has(EN,EQ,0,'NXPingHuman')]
     m.add(sub('Send',[quiet+[over('Send')]],show+[count('Sent')]),
+          # the native brain answers in its own time: 1 it gathers at home because it is too weak yet, 2 it comes
+          sub('Answer Now',[[('COUNTER','nx_Brain',NE,1)]],call('Answer')),
+          m.make('NXPing Weak',[quiet+[('COUNTER','nx_WishSay',EQ,1)]],[('SET_COUNTER','nx_WishSay',0),('TEAM_DELETE','NXPing Beacon'),('SET_UNIT_REFERENCE','NX_PING_AT','AI_BASE')]+show+[count('Weak')],hard_only=True),
+          m.make('NXPing Coming',[quiet+[('COUNTER','nx_WishSay',EQ,2)]],[('SET_COUNTER','nx_WishSay',0),('TEAM_DELETE','NXPing Beacon'),('SET_REF_TO_NEREST_TEAM_OF_TYPE_OWNED_BY_PLAYER','NXPingPlace',ME,PLACE,'NX_PING_AT')]+show+[count('Answered')],hard_only=True),
           sub('Answer',[quiet],[('SET_UNIT_REFERENCE','NX_PING_AT','NX_PING')]+show+[count('Answered')]),
           # allies push together: the first one marks the place for all
           sub('Push',[[has(AL,EQ,0,BEACON)]],call(*[f'Push {p}' for p in STARTS])),*[sub(f'Push {p}',[[('COUNTER','nx_Dest',EQ,p)]],at(f'BASE_FLAG_{p}')) for p in STARTS])

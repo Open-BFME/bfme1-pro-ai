@@ -1,14 +1,13 @@
 // Every behaviour, from the highest priority to the lowest. They run in this order, and a claim yields only to a higher
 // priority. Last column: on unless BFME_BRAIN says otherwise.
+#include "wish.cpp"
 #include "save_the_hurt.cpp"
 #include "hunters.cpp"
 #include "nazgul.cpp"
 #include "gandalf.cpp"
 #include "glorious_charge.cpp"
 #include "leaders.cpp"
-#include "drummers.cpp"
 #include "cavalry.cpp"
-#include "mumakil.cpp"
 #include "siege.cpp"
 #include "berserkers.cpp"
 #include "stones.cpp"
@@ -16,7 +15,13 @@
 #include "pikes.cpp"
 #include "shields.cpp"
 #include "army.cpp"
+#include "drummers.cpp"
+#include "mumakil.cpp"
 #include "trolls.cpp"
+#include "home_guard.cpp"
+#include "plots.cpp"                                        // after army.cpp: uses its helpers
+#include "claimers.cpp"
+#include "home_line.cpp"
 #include "half_built.cpp"
 #include "counter_fire.cpp"
 #include "watch.cpp"
@@ -40,7 +45,11 @@ static const Behaviour LIST[] = {
     {"archers", archers, 50, 0},
     {"trolls", trolls, 45, 1},
     {"half_built", half_built, 45, 1},
+    {"plots", plots, 43, 1},
+    {"home_guard", home_guard, 42, 1},
+    {"home_line", home_line, 41, 0},
     {"army", army, 40, 1},
+    {"claimers", claimers, 30, 1},
     {"counter_fire", counter_fire, 20, 0},
     {"watch", watch, 0, 0},
     {"drill", drill, 0, 0},

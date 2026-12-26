@@ -7,9 +7,10 @@
 // the enemy is gone or help has come.
 enum { NOBODY, FRONT, SECOND, FORMING };
 enum { MARCH, CLOSE_UP, FIGHT, STEP_BACK, HOLD_ON };
-enum { PUSH, DEFEND, COUNTER_ATTACK, BEACON, BEACON_ATTACK };
+enum { PUSH, DEFEND, COUNTER_ATTACK, BEACON, BEACON_ATTACK, BEACON_GATHER };
+enum { AT_BASE = 1200, STRONGER = 3, FAR_STRONGER = 6 };      // that near to the goal its buildings matter; from these odds on some see to them; from those on nobody stops for a fight on the way
 enum { SIGHT = 700, TOGETHER = 450, CLOSED = 300, FEW = 6, ENOUGH = 30, REACH = 1900, GATHER = 350 };
-enum { P_MODE, P_SINCE, P_X, P_Y, P_SECOND = 4, P_FORMING = 8, P_THREAT, P_THREAT_AT, P_COUNTER_UNTIL, P_GOAL, P_CALLED, P_WAIT };   // PlayerNote; the first four for each body
+enum { P_MODE, P_SINCE, P_X, P_Y, P_SECOND = 4, P_FORMING = 8, P_THREAT, P_THREAT_AT, P_COUNTER_UNTIL, P_GOAL, P_CALLED, P_WAIT, P_HOUSE };   // PlayerNote; the first four for each body
 
 enum { N_BODY, N_GUARDS, N_FOLLOWED, N_PLACE };              // Note: which body, the phase it was told to stand guard in, when it was last sent after the others, its place in the march:
 enum { IN_LINE, AHEAD, STRAGGLER };
@@ -79,10 +80,23 @@ static Spot centre_of(int body) {
     return c;
 }
 // Walls, floors and gates are no targets: soldiers would hack at them for minutes
-static int worth_razing(const Unit *b) { return !named(b, "Castle") && !named(b, "Floor") || named(b, "BaseKeep"); }
-static Unit *house_near(float x, float y, float radius) {
+static int worth_razing(const Unit *b) { return !named(b, "Castle") && !named(b, "Floor") && !named(b, "Flag") && !named(b, "Mine") && !named(b, "Lair") || named(b, "BaseKeep"); }
+// Where new soldiers come from. While these stand, a beaten enemy has a new army every minute.
+static int makes_troops(const Unit *b) {
+    static const char *const NAMES[] = {"Pit", "Barracks", "Range", "Stable", "Cage", "Pen", "Palace", "SiegeWorks", "Workshop"};
+    for (int i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); ++i) if (named(b, NAMES[i])) return 1;
+    return 0;
+}
+// The next building to tear down: the nearest, those that make troops first, and the one begun is finished
+static Unit *house_near(float x, float y, float radius, int begun) {
     Unit *best = 0;
-    for (Unit *b = 0; (b = next(b, ENEMY, BUILDING)) != 0;) if (worth_razing(b) && distance(b, x, y) < radius) { best = b; radius = distance(b, x, y); }
+    float least = 1e9f;
+    for (Unit *b = 0; (b = next(b, ENEMY, BUILDING)) != 0;) {
+        float d = distance(b, x, y);
+        if (!worth_razing(b) || d > radius) continue;
+        d += (makes_troops(b) ? 0 : named(b, "Tower") ? 200 : 500) - (b->id == begun ? 400 : 0) + 200 * b->health;
+        if (d < least) { least = d; best = b; }
+    }
     return best;
 }
 // The enemies nearest to a spot, and where the middle of them is
@@ -101,8 +115,8 @@ static int is_enemy_player(int player) {
     return 1;
 }
 // All allies pick the same enemy, because everybody knows where the bases are: the one nearest to all of them together.
-// An army that is already at another one's base stays there.
-static int enemy_base(const Spot *army, float *x, float *y) {
+// Two armies at one base end a game; one at each only kill soldiers.
+static int enemy_base(float *x, float *y) {
     float least = 0;
     int best = -1, e, f;
     for (e = 0; e < 16; ++e) {
@@ -110,10 +124,12 @@ static int enemy_base(const Spot *army, float *x, float *y) {
         if (!is_enemy_player(e)) continue;
         base_of(e, &ex, &ey);
         for (f = 0; f < 16; ++f) if (base_of(f, &fx, &fy) && !is_enemy_player(f)) sum += gap(ex, ey, fx, fy);
-        if (army->found && gap(ex, ey, army->x, army->y) < 1600) sum = 0;
         if (best < 0 || sum < least) { best = e; least = sum; *x = ex; *y = ey; }
     }
-    return best >= 0;
+    if (best >= 0) return 1;
+    Unit *last = house_near((float)counter("nx_HomeX"), (float)counter("nx_HomeY"), 1e6f, 0);      // no citadel is left, but he lives as long as a building stands
+    if (last) { *x = last->x; *y = last->y; }
+    return last != 0;
 }
 // The nearest friendly place that does not lie on the enemy's side
 static Spot shelter(const Spot *c, const Spot *foe) {
@@ -134,13 +150,13 @@ static void change(int *b, int mode, int body, const Spot *c, float strength) {
     say(NAMES[mode], nearest(c->x, c->y, 500, OWN, TROOPS), body * 10000 + c->found, strength > 99 ? 9999 : whole(strength * 100));
 }
 // One second of one body's life. `brave`: how bad the odds may be; a base under attack and a human's wish are worth more than a push.
-// `more`: soldiers on their way to it; it waits for them outside the enemy's reach. `hurry`: somebody waits for them, so they
+// `more`: soldiers on their way to it; it waits for them outside the enemy's reach. `wished`: a human waits for them, so they
 // deal with a few enemies in passing instead of stopping to close up.
-static void lead(int body, float gx, float gy, float brave, int more, int hurry) {
+static void lead(int body, float gx, float gy, float brave, int more, int wished, int attacks) {
     int *b = &player_note()->v[body == SECOND ? P_SECOND : 0], total = 0, close = 0, closed;
     Unit *u, *head = 0;
     Spot c = centre_of(body), foe, back = {0, 0, 0};
-    float slow = 0, rear = 0, ahead = 0, strength = 0, d;
+    float slow = 0, ahead = 0, strength = 0, d, hx, hy;
     if (c.found == 0) { b[P_SINCE] = 0; return; }
     foe = foes_near(c.x, c.y, SIGHT);
     for (u = 0; (u = next(u, OWN, TROOPS)) != 0;) {
@@ -156,23 +172,25 @@ static void lead(int body, float gx, float gy, float brave, int more, int hurry)
     for (u = 0; (u = next(u, OWN, TROOPS)) != 0;) {
         if (body_of(u) != body || distance(u, c.x, c.y) > TOGETHER || u->speed > slow * 1.3f) continue;
         d = distance(u, gx, gy);
-        if (d > rear) rear = d;
         if (head == 0 || d < ahead) { ahead = d; head = u; }
     }
     if (foe.found >= FEW) strength = odds(c.x, c.y, foe.x, foe.y);
     float to_foe = foe.found ? gap(c.x, c.y, foe.x, foe.y) : 9999;
-    hurry = hurry && (foe.found < FEW || (strength > 4 && to_foe > 150));
+    float to_goal = gap(c.x, c.y, gx, gy);
+    int storm = to_goal < AT_BASE && strength > STRONGER;
+    int sweep = attacks && strength > FAR_STRONGER;           // everybody attacks towards the goal, whoever is in the way
+    int hurry = wished && (foe.found < FEW || (strength > 4 && to_foe > 150));
     if (hurry) foe.found = 0;
     int age = (frame() - b[P_SINCE]) / 5;
     if (b[P_SINCE] == 0) change(b, MARCH, body, &c, 0);
     if (foe.found < FEW) {
-        if (b[P_MODE] == CLOSE_UP || b[P_MODE] == FIGHT) change(b, MARCH, body, &c, 0);
+        if (b[P_MODE] == CLOSE_UP || (b[P_MODE] == FIGHT && age >= 5)) change(b, MARCH, body, &c, 0);   // not at once: an army that gets a new order every second stands still
         if (b[P_MODE] == HOLD_ON && age > 30) change(b, MARCH, body, &c, 0);
         if (b[P_MODE] == STEP_BACK && age > 5) change(b, HOLD_ON, body, &c, 0);
     } else back = shelter(&c, &foe);
     int go_back = back.found && strength < brave && gap(c.x, c.y, back.x, back.y) > (b[P_MODE] == STEP_BACK ? 250 : 600);   // caught between the enemy and home they fight
     if (foe.found >= FEW) switch (b[P_MODE]) {
-    case MARCH: change(b, go_back && to_foe > 250 ? STEP_BACK : CLOSE_UP, body, &c, strength); break;
+    case MARCH: if (sweep || storm) change(b, FIGHT, body, &c, strength); else change(b, go_back && to_foe > 250 ? STEP_BACK : CLOSE_UP, body, &c, strength); break;
     case CLOSE_UP: if (go_back && to_foe > 250) change(b, STEP_BACK, body, &c, strength); else if (closed || age > 10 || to_foe < 350) change(b, FIGHT, body, &c, strength); break;
     case FIGHT: if (go_back && strength < brave * 0.4f && age > 5) change(b, STEP_BACK, body, &c, strength); break;
     case STEP_BACK: case HOLD_ON:
@@ -182,26 +200,36 @@ static void lead(int body, float gx, float gy, float brave, int more, int hurry)
     }
     int *wait = &player_note()->v[P_WAIT], waits = 0;
     if (body == FRONT) {
-        d = gap(c.x, c.y, gx, gy);
+        d = to_goal;
         if (more * 3 < c.found) *wait = 0;
         else if (d > 900 && d < 1500 && b[P_MODE] == MARCH) {
             if (*wait == 0) { *wait = frame(); say("waits_for_more", 0, c.found, more); }
             waits = frame() - *wait < 225;
         }
     }
-    int fresh = b[P_SINCE] == frame();
+    int fresh = b[P_SINCE] == frame(), leaving = base_of(me(), &hx, &hy) && gap(c.x, c.y, hx, hy) < 900;   // round the own walls the straight distance says nothing
     age = (frame() - b[P_SINCE]) / 5;
+    if (sweep) { foe.x = gx; foe.y = gy; }
     if (b[P_MODE] == FIGHT && (fresh || gap((float)b[P_X], (float)b[P_Y], foe.x, foe.y) > 200)) { b[P_X] = whole(foe.x); b[P_Y] = whole(foe.y); }
-    // nobody left to fight at the goal: tear it down
-    Unit *house = b[P_MODE] == MARCH && gap(c.x, c.y, gx, gy) < 900 ? house_near(c.x, c.y, 900) : 0;
+    // Nobody left to fight at the goal, or only the few who have just been trained: tear it down. In both cases every battalion
+    // does the same: it hits the building unless an enemy is beside it.
+    int *begun = &player_note()->v[P_HOUSE];
+    Unit *house = (attacks || !wished) && to_goal < AT_BASE && (b[P_MODE] == MARCH || b[P_MODE] == FIGHT) && (foe.found < FEW || storm) ? house_near(c.x, c.y, 900, *begun) : 0;
+    if (house && house->id != *begun) { if (*begun && unit(*begun) == 0) say("razed", 0, *begun, 0); say(house->name, 0, house->id, whole(house->hp)); *begun = house->id; }
     for (u = 0; (u = next(u, OWN, TROOPS)) != 0;) {
         if (body_of(u) != body || !claim(u, 3)) continue;
         Note *n = note(u);
         d = distance(u, c.x, c.y);
+        if (house) {
+            int at_it = u->target == house->id;
+            Unit *e = nearest(u->x, u->y, at_it ? 130 : u->range > 250 ? u->range : 250, ENEMY, TROOPS | HERO);
+            if (e == 0) attack(u, house); else if (at_it || !u->fighting) attack_move(u, e->x, e->y);
+            continue;
+        }
         switch (b[P_MODE]) {
         case FIGHT:                                          // the slow ones start first, so that all strike together; pure archers two seconds late, to stand behind
             d = distance(u, (float)b[P_X], (float)b[P_Y]);
-            if ((u->fighting * 3 < u->men || fresh) && age >= d / slow - d / (u->speed > slow ? u->speed : slow) + (u->kind & ARCHER && !named(u, "Combo") ? 2 : 0))
+            if ((u->fighting * 3 < u->men || fresh) && (sweep || age >= d / slow - d / (u->speed > slow ? u->speed : slow) + (u->kind & ARCHER && !named(u, "Combo") ? 2 : 0)))
                 attack_move(u, (float)b[P_X], (float)b[P_Y]);
             break;
         case STEP_BACK: if (back.found) move(u, back.x, back.y); break;
@@ -213,15 +241,14 @@ static void lead(int body, float gx, float gy, float brave, int more, int hurry)
             if (u->fighting && !hurry) break;
             if (d > TOGETHER + 150) n->v[N_PLACE] = STRAGGLER; else if (d < CLOSED && n->v[N_PLACE] == STRAGGLER) n->v[N_PLACE] = IN_LINE;
             if (waits && d < TOGETHER) { if (n->v[N_GUARDS] != *wait) { n->v[N_GUARDS] = *wait; guard(u, u->x, u->y); } }
-            else if (house) attack(u, house);
             else if (distance(u, gx, gy) < 250) { if (n->v[N_GUARDS] != b[P_SINCE]) { n->v[N_GUARDS] = b[P_SINCE]; guard(u, u->x, u->y); } }   // there
             else if (n->v[N_PLACE] == STRAGGLER) { if (frame() - n->v[N_FOLLOWED] > 15) { n->v[N_FOLLOWED] = frame(); move(u, c.x, c.y); } }
             else if (u->speed > slow * 1.3f && head) {       // the fast ones walk behind the head of the foot soldiers
                 if (distance(u, head) > 180 && frame() - n->v[N_FOLLOWED] > 20) { n->v[N_FOLLOWED] = frame(); move(u, head->x, head->y); }
             } else {
-                float mine = distance(u, gx, gy);
-                if (mine < rear - 220) n->v[N_PLACE] = AHEAD;
-                if (mine > rear - 80) n->v[N_PLACE] = IN_LINE;
+                float lead_by = to_goal - distance(u, gx, gy);  // measured from the middle: one straggler must not hold up everybody
+                if (lead_by > 280) n->v[N_PLACE] = AHEAD;
+                if (lead_by < 120 || leaving) n->v[N_PLACE] = IN_LINE;
                 if (n->v[N_PLACE] == AHEAD) { if (n->v[N_GUARDS] != frame() / 50) { n->v[N_GUARDS] = frame() / 50; guard(u, u->x, u->y); } } else move(u, gx, gy);
             }
         }
@@ -230,10 +257,11 @@ static void lead(int body, float gx, float gy, float brave, int more, int hurry)
 // Is a friendly base within reach under attack? Once called, a body stays until the place is nearly clear, or it would run to and fro.
 static int called_to(int body, float x, float y, float *gx, float *gy) {
     int *called = &player_note()->v[P_CALLED], bit = 1 << body, i, f;
-    float bx, by;
+    float bx, by, ex = x, ey = y, far = REACH;
+    if (!(*called & bit) && enemy_base(&ex, &ey) && gap(x, y, ex, ey) < far) far = gap(x, y, ex, ey);   // nearer to the enemy than to the friend it goes on: that relieves him as well
     for (i = -1; i < 16; ++i) {                              // the own base first
         f = i < 0 ? me() : i;
-        if (!base_of(f, &bx, &by) || is_enemy_player(f) || gap(x, y, bx, by) > REACH) continue;
+        if (!base_of(f, &bx, &by) || is_enemy_player(f) || gap(x, y, bx, by) > far) continue;
         if (men_near(bx, by, 900, ENEMY, TROOPS | HERO) < (*called & bit ? 8 : 22)) continue;
         *gx = bx; *gy = by; *called |= bit;
         return 1;
@@ -249,24 +277,73 @@ static void watch_home(int *p, float hx, float hy) {
     if (threat * 4 < p[P_THREAT] && frame() - p[P_THREAT_AT] < 200) { p[P_COUNTER_UNTIL] = frame() + 450; say("home_fight_won", 0, p[P_THREAT], threat); }
     p[P_THREAT] = 0;
 }
+// The human's wish as a state: gather at home until there are enough for an enemy base, go, and stay until the place has fallen
+// or two thirds of those who left are dead. Then again, while the beacon is younger than three minutes.
+static int wish(const Spot *front, float hx, float hy, float *gx, float *gy) {
+    enum { FOR_A_BASE = 45, PATIENCE = 900, LONGEST = 2400, PLACE = 900 };
+    int state = counter("nx_Wish"), was = state, heard = counter("nx_PingObeyed"), all = 0, there = 0;
+    if (counter("nx_Brain") != 1) set_counter("nx_Brain", 1);
+    if (heard != counter("nx_WishHeard") && marker("NXPingPlace", gx, gy)) {
+        state = counter("nx_PingAttack") == 1 ? WISH_GATHER : WISH_HOLD; was = NO_WISH;
+        set_counter("nx_WishHeard", heard); set_counter("nx_WishX", whole(*gx)); set_counter("nx_WishY", whole(*gy)); set_counter("nx_WishSince", frame());
+        if (state == WISH_HOLD) set_counter("nx_WishSay", 2);
+    }
+    if (state == NO_WISH) return NO_WISH;
+    *gx = (float)counter("nx_WishX"); *gy = (float)counter("nx_WishY");
+    int age = frame() - counter("nx_WishSince"), left = frame() - counter("nx_WishLeft"), force = counter("nx_WishForce"), out = 0;
+    for (Unit *m = 0; (m = next(m, OWN, TROOPS)) != 0;) if (body_of(m) == FRONT || body_of(m) == SECOND) out += weight(m);
+    float d = gap(hx, hy, *gx, *gy) + 1, near_goal = gap(front->x, front->y, *gx, *gy);
+    if (state == WISH_HOLD && counter("nx_PingGo") != 1) state = NO_WISH;
+    if (state == WISH_ATTACK) {
+        if (front->found && near_goal < SIGHT && visible(*gx, *gy) && !house_near(*gx, *gy, PLACE, 0)) { say("wish_fulfilled", 0, age / 5, out); state = NO_WISH; }
+        else if (left > LONGEST) { say("wish_too_long", 0, age / 5, out); state = NO_WISH; }
+        else if (left > 50 && out * 3 < force) { say("wish_failed", 0, force, out); state = age < PATIENCE ? WISH_GATHER : NO_WISH; }
+    } else if (state == WISH_GATHER) {
+        for (Unit *u = 0; (u = next(u, OWN, TROOPS)) != 0;) {
+            if (!soldier(u) || !(sent(u) || waiting(u))) continue;
+            all += weight(u);
+            if (distance(u, hx + (*gx - hx) / d * GATHER, hy + (*gy - hy) / d * GATHER) < TOGETHER) there += weight(u);
+        }
+        // an army that is already nearer to the place than to home goes on; the others follow it
+        int on_its_way = front->found >= FOR_A_BASE || (front->found >= ENOUGH && near_goal < gap(front->x, front->y, hx, hy));
+        int needed_here = men_near(hx, hy, 900, ENEMY, TROOPS | HERO) >= 22 && near_goal > AT_BASE;   // first the own base
+        if (!needed_here && (on_its_way || (there >= FOR_A_BASE && there * 10 >= all * 7))) {
+            state = WISH_ATTACK;
+            set_counter("nx_WishLeft", frame()); set_counter("nx_WishForce", on_its_way ? front->found : there); set_counter("nx_WishSay", 2);
+            say("wish_goes", 0, there, all);
+        } else if (age > PATIENCE) { say("wish_too_weak", 0, there, all); state = NO_WISH; }
+        else if (age >= 50 && age < 55) { say("wish_waits", 0, there, all); set_counter("nx_WishSay", 1); }
+    }
+    if (state != was) { set_counter("nx_Wish", state); say("wish", 0, state, age / 5); }
+    return state;
+}
 static void army() {
     int *p = player_note()->v, forming = 0, there = 0, goal, body;
     float hx, hy, gx, gy, mx, my, x, y, d;
     Unit *u;
-    if (!base_of(me(), &hx, &hy)) return;
+    // Without a citadel, until the workers have built a new one, home is where it stood: the army is needed then more than ever
+    if (base_of(me(), &hx, &hy)) { set_counter("nx_HomeX", whole(hx)); set_counter("nx_HomeY", whole(hy)); }
+    else { hx = (float)counter("nx_HomeX"); hy = (float)counter("nx_HomeY"); }
     Spot at[3] = {{0, 0, 0}, centre_of(FRONT), centre_of(SECOND)}, &front = at[FRONT];
     watch_home(p, hx, hy);
-    if (counter("nx_PingGo") == 1 && marker("NXPingPlace", &gx, &gy)) goal = counter("nx_PingAttack") == 1 ? BEACON_ATTACK : BEACON;
+    int wanted = wish(&front, hx, hy, &x, &y);
+    if (wanted == WISH_HOLD || wanted == WISH_ATTACK) { goal = wanted == WISH_ATTACK ? BEACON_ATTACK : BEACON; gx = x; gy = y; }
     else if (called_to(0, hx, hy, &gx, &gy)) goal = DEFEND;
-    else if (!enemy_base(&front, &gx, &gy)) return;                  // no enemy base is left: the scripts hunt down the rest
+    else if (wanted == WISH_GATHER) { goal = BEACON_GATHER; gx = x; gy = y; }
+    else if (!enemy_base(&gx, &gy)) return;                  // nothing of the enemy in sight: the scripts search the map
     else goal = frame() < p[P_COUNTER_UNTIL] ? COUNTER_ATTACK : PUSH;
     if (goal != p[P_GOAL]) {
-        static const char *const NAMES[] = {"goal_push", "goal_defend", "goal_counter_attack", "goal_beacon", "goal_beacon_attack"};
+        static const char *const NAMES[] = {"goal_push", "goal_defend", "goal_counter_attack", "goal_beacon", "goal_beacon_attack", "goal_beacon_gather"};
         p[P_GOAL] = goal; say(NAMES[goal], 0, whole(gx), whole(gy));
     }
-    int at_home = goal == DEFEND && gap(gx, gy, hx, hy) < 10, everybody = goal != PUSH && !at_home;   // at home the waiting troops are where they are needed
-    if (front.found && front.found < ENOUGH / 2 && goal == PUSH && !foes_near(front.x, front.y, SIGHT).found)   // too few to go on: back to the next ones
-        for (u = 0; (u = next(u, OWN, TROOPS)) != 0;) if (body_of(u) == FRONT) { note(u)->v[N_BODY] = FORMING; front.found = 0; }
+    // Winning at an enemy base: everybody goes there, or he recovers before the next push
+    int pressing = goal == PUSH && front.found >= ENOUGH / 2 && gap(front.x, front.y, gx, gy) < 1500 && men_near(front.x, front.y, SIGHT, ENEMY, TROOPS | HERO) * 2 < front.found;
+    // A push takes along everybody who waits at home: sixty at once get further than thirty twice
+    int starts = 0;
+    for (u = 0; (u = next(u, OWN, TROOPS)) != 0;) if (body_of(u) == FORMING && soldier(u) && sent(u)) starts += weight(u);
+    int at_home = goal == DEFEND && gap(gx, gy, hx, hy) < 10, everybody = (goal != PUSH || pressing || starts >= ENOUGH / 2) && !at_home;   // at home the waiting troops are where they are needed
+    if ((front.found && front.found < ENOUGH * 2 / 3 && goal == PUSH && !pressing && !foes_near(front.x, front.y, SIGHT).found) || goal == BEACON_GATHER)   // too few to go on: back to the next ones
+        for (u = 0; (u = next(u, OWN, TROOPS)) != 0;) if (body_of(u) == FRONT || (goal == BEACON_GATHER && body_of(u) == SECOND)) { note(u)->v[N_BODY] = FORMING; front.found = 0; }
     d = gap(hx, hy, gx, gy); if (d < 1) d = 1;
     mx = hx + (gx - hx) / d * (d < GATHER ? d : GATHER); my = hy + (gy - hy) / d * (d < GATHER ? d : GATHER);
     for (u = 0; (u = next(u, OWN, TROOPS)) != 0;) {
@@ -281,9 +358,9 @@ static void army() {
         if (distance(u, mx, my) < CLOSED) there += weight(u);
     }
     // They leave when most are there, nobody waits more than 25 s for the rest, and at home everybody fights at once
-    int leave_now = at_home ? forming : there >= ENOUGH && (there * 10 >= forming * 8 || frame() - p[P_FORMING] > 125);
+    int leave_now = goal == BEACON_GATHER ? 0 : at_home ? forming : there >= (pressing ? ENOUGH / 2 : ENOUGH) && (there * 10 >= forming * 8 || (goal == BEACON_ATTACK && front.found == 0) || frame() - p[P_FORMING] > 125);
     if (leave_now) say("leaves", 0, there, forming);
-    if (leave_now || there < ENOUGH) p[P_FORMING] = frame();
+    if (leave_now || there < (pressing ? ENOUGH / 2 : ENOUGH)) p[P_FORMING] = frame();
     for (u = 0; (u = next(u, OWN, TROOPS)) != 0;) {
         Note *n = note(u);
         if (n->v[N_BODY] != FORMING) continue;
@@ -292,12 +369,13 @@ static void army() {
     }
     for (body = FRONT; body <= SECOND; ++body) {
         float brave = goal == BEACON_ATTACK ? 0.25f : goal == PUSH ? 0.7f : 0.5f;
+        int attacks = goal != DEFEND && goal != BEACON;
         x = gx; y = gy;
         if (goal < BEACON && at[body].found) {               // each goes to the base under attack near it, else to the enemy, the second by way of the first
-            if (called_to(body, at[body].x, at[body].y, &x, &y)) brave = gap(x, y, hx, hy) < 10 ? 0.25f : 0.5f;
-            else if (!enemy_base(&at[body], &x, &y)) continue;
+            if (called_to(body, at[body].x, at[body].y, &x, &y)) { brave = gap(x, y, hx, hy) < 10 ? 0.25f : 0.5f; attacks = 0; }
+            else if (!enemy_base(&x, &y)) continue;
             else if (body == SECOND && front.found) { x = front.x; y = front.y; }
         }
-        lead(body, x, y, brave, body == FRONT ? at[SECOND].found + forming : 0, goal >= BEACON);
+        lead(body, x, y, brave, body == FRONT ? at[SECOND].found + forming : 0, goal >= BEACON, attacks);
     }
 }

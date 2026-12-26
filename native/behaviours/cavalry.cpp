@@ -99,6 +99,20 @@ static void raid(Unit *u, Note *n, PlayerNote *p) {          // n->v[1] is the l
     Unit *farm = farm_at(n->v[3]);
     if (farm) attack(u, farm); else move(u, spot_x(n->v[3]), spot_y(n->v[3]));
 }
+// The nearest siege engine that these riders can hack to pieces before its guards have killed half of them
+static Unit *engine_near(const Unit *u) {
+    enum { FAR = 1100 };
+    Unit *best = 0;
+    float least = FAR;
+    for (Unit *m = 0; (m = next(m, ENEMY, SIEGE)) != 0;) {
+        float d = distance(u, m), bite = 0, blow = u->men * damage(u, m);
+        if (d > least || m->inside || blow <= 0) continue;
+        for (Unit *e = 0; (e = next(e, ENEMY, ARMY)) != 0;) if (!(e->kind & (FLYER | SIEGE)) && !e->inside && distance(e, m) < 200) bite += e->men * damage(e, u);
+        if (m->hp / blow * bite > 0.5f * u->hp || !reachable(u, m->x, m->y)) continue;
+        best = m; least = d;
+    }
+    return best;
+}
 static void cavalry() {
     enum { SEE = 450, RUN_UP = 80, BEYOND = 150, WORTH_IT = 100 };
     PlayerNote *p = player_note();
@@ -125,6 +139,8 @@ static void cavalry() {
             if (far) { if (claim(u, 3)) move(u, x, y); else n->v[0] = FREE; continue; }
             n->v[0] = FREE;
         }
+        Unit *engine = engine_near(u);
+        if (engine && claim(u, 3)) { if (u->target != engine->id && u->order != ATTACKING) say("engine", u, engine->id, whole(distance(u, engine))); attack(u, engine); continue; }
         float best = WORTH_IT, bx = 0, by = 0;
         Unit *over = 0;
         for (Unit *e = 0; (e = next(e, ENEMY, INFANTRY)) != 0;) {

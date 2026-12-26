@@ -43,3 +43,8 @@ drummers
 warg_pack
 spend_late:orcs=900,worn=0
 siege_buy
+mumakil
+siege_guards
+rohan_elves
+fair:production=150,gifts=100
+paid_openings

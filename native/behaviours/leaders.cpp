@@ -10,7 +10,9 @@ static const Leadership LEADERSHIPS[] = {
     {"RohanTheoden", 1, 200, INFANTRY | CAVALRY, 0}, {"RohanEomer", 4, 200, CAVALRY, 0},
     {"IsengardLurtz", 5, 200, INFANTRY | CAVALRY, 0}, {"IsengardSaruman", 1, 200, TROOPS, 0},
     {"IsengardSharku", 3, 200, CAVALRY, 0}, {"MordorGothmog", 4, 200, INFANTRY, "MordorFighter"},
-    {"MordorWitchKing", 1, 500, TROOPS, 0}, {"MordorDrummerTroll", 1, 320, INFANTRY | MONSTER, 0}};
+    {"MordorWitchKing", 1, 500, TROOPS, 0}, {"MordorDrummerTroll", 1, 320, INFANTRY | MONSTER, 0},
+    // no aura, so never old enough for one: they fight beside the troops and leave when they are hurt, like a leader who is too young
+    {"RohanLegolas", 99, 200, INFANTRY | CAVALRY, 0}, {"RohanGimli", 99, 200, INFANTRY | CAVALRY, 0}, {"RohanEowyn", 99, 200, INFANTRY | CAVALRY, 0}, {"RohanTreeBerd", 99, 200, INFANTRY | CAVALRY, 0}};
 static const Leadership *leadership_of(const Unit *u) {
     for (int i = 0; i < sizeof(LEADERSHIPS) / sizeof(LEADERSHIPS[0]); ++i) if (named(u, LEADERSHIPS[i].who)) return &LEADERSHIPS[i];
     return 0;
