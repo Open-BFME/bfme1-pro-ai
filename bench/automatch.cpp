@@ -2,6 +2,7 @@
 //   BFME_MAP   engine map path          BFME_SEED  match seed
 //   BFME_SLOTS "state,template,pos,team;..." for slots 1.. (slot 0 is the local observer)
 //   BFME_LOG   JSONL output path        BFME_EVERY logic frames between samples
+//   BFME_EXACT_CAP  optional positive --max-frame; requires match.py to reap the process
 // Built with the Open-BFME-1 cave tooling; same no-CRT rules as mods/features.
 // Team-benchmark copy (fast2 levers + per-player geometry + NX marker events). Speed-lane copy. Extra env: BFME_FPSLIMIT=1 keeps the retail frame cap (reference runs).
 // Extra telemetry before every sample: {"ev":"t"} process CPU time (GetProcessTimes kernel/user
@@ -17,6 +18,8 @@ extern "C" int _fltused = 0;
 #define w_GetProcAddress (*(void *(__stdcall **)(void *, const char *))0x01358DD8)
 #define w_GetCurrentProcess (*(void *(__stdcall **)())0x01358D70)
 #define w_GetTickCount (*(unsigned(__stdcall **)())0x01358E0C)
+#define w_Sleep (*(void(__stdcall **)(unsigned))0x01358F30)
+#define w_ExitProcess (*(void(__stdcall **)(unsigned))0x01358D20)
 
 #define G(addr) (*(unsigned char **)(addr))
 #define TheGameLogic G(0x012F0898)
@@ -38,7 +41,6 @@ static int s_locks;
 // umutex_iat, so the emulation is in place before the first mutex exists and no handle is ever
 // locked through both paths.
 #define REAL(slot, type) (*(type *)(slot))
-#define w_Sleep (*(void(__stdcall **)(unsigned))0x01358F30)
 #define w_GetCurrentThreadId (*(long(__stdcall **)())0x01358D7C)
 #define w_CompareExchange (*(long(__stdcall **)(long *, long, long))0x01358E50)
 #define w_TickCount (*(unsigned(__stdcall **)())0x01358E0C)
@@ -104,8 +106,30 @@ extern "C" __declspec(dllexport) void *umutex_iat[6] = {
     (void *)umutex_wait, (void *)umutex_release, (void *)umutex_close,
     (void *)umutex_createA, (void *)umutex_createW, (void *)umutex_waitMany};
 #endif
-static int s_ticks, s_started, s_last, s_ended, s_every, s_loaded;
+static int s_ticks, s_started, s_last, s_ended, s_every, s_loaded, s_exact_cap;
 static unsigned char s_info[0x300];
+
+// Returning would run BURST and the next logic tick; exiting could race match.py's read/poll.
+static void await_reap() {
+    w_Sleep(30000);  // match.py polls every two seconds. Don't hang if the parent is gone.
+    w_ExitProcess(1);
+}
+static void cap_error(const char *why) {
+    c_fprintf(s_log, "{\"ev\":\"fatal\",\"why\":\"BFME_EXACT_CAP: %s\"}\n", why);
+    c_fflush(s_log);
+    await_reap();
+}
+static int exact_cap(const char *p) {
+    if (!p) return 0;
+    int frame = 0;
+    if (*p == '0' || !*p) cap_error("expected a positive decimal frame");
+    for (; *p; ++p) {
+        int digit = *p - '0';
+        if (digit < 0 || digit > 9 || frame > (2147483647 - digit) / 10) cap_error("invalid frame or overflow");
+        frame = frame * 10 + digit;
+    }
+    return frame;
+}
 
 static int number(const char *&p) {
     int sign = 1, v = 0;
@@ -345,7 +369,8 @@ static void sample(const char *ev) {
         for (int k = 0; k < count; ++k) c_fprintf(s_log, "%s%d", k ? "," : "", g_near[me][k]);
         c_fprintf(s_log, "]}");
     }
-    c_fprintf(s_log, "]}\n");
+    if (s_exact_cap) c_fprintf(s_log, "],\"exact_cap\":%d}\n", s_exact_cap);
+    else c_fprintf(s_log, "]}\n");
     c_fflush(s_log);
 }
 
@@ -394,6 +419,7 @@ static void frame_hook() {
         s_started = 1;
         s_every = envint("BFME_EVERY");
         s_log = c_fopen(c_getenv("BFME_LOG"), "a");
+        s_exact_cap = exact_cap(c_getenv("BFME_EXACT_CAP"));
         s_times = (ProcessTimes)w_GetProcAddress(w_GetModuleHandleA("kernel32.dll"), "GetProcessTimes");
         if (s_times == 0) { c_fprintf(s_log, "{\"ev\":\"fatal\",\"why\":\"no GetProcessTimes\"}\n"); c_fflush(s_log); *(int *)0 = 0; }
         if (c_getenv("BFME_TEMPLATES")) dump_templates();
@@ -404,7 +430,14 @@ static void frame_hook() {
     if (s_ended || I(TheGameLogic, 0x10C) != 2) return;
     int frame = I(TheGameLogic, 0x3C);
     if (!s_loaded) { s_loaded = 1; timing(-2); }             // boot timeline: map loaded, first match cycle
-    if (I(TheVictoryConditions, 0x98) != 0) { s_ended = 1; sample("end"); return; }
+    if (s_exact_cap && frame > s_exact_cap) cap_error("engine skipped requested frame");
+    if (I(TheVictoryConditions, 0x98) != 0) {
+        s_ended = 1;
+        sample("end");
+        if (s_exact_cap) await_reap();
+        return;
+    }
     if (frame % 5 == 0) watch_new_objects();
+    if (s_exact_cap && frame == s_exact_cap) { sample("s"); await_reap(); }
     if (frame >= s_last + s_every || frame < s_last) { s_last = frame; sample("s"); }
 }

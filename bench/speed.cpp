@@ -1,4 +1,5 @@
 // Headless speed layer: added by speedpatch.py to any test exe that already contains the match runner.
+// Opt in to the extra loading, script and pathfinding hooks with --define SPEED_V3=1.
 // Name convention read by speedpatch.py:
 //   r_<RVA>   replaces the game function at RVA (the game jumps here instead)
 //   o_<RVA>   pointer to the original that a replacement still needs, filled in by speedpatch.py
@@ -85,8 +86,18 @@ EXPORT int __cdecl skip_gameclient(void *) {
     return in_match() && (++s_client & CLIENT_EVERY - 1) != 0;
 }
 // Win32GameEngine::serviceWindowsOS: the empty message queue costs system calls every time; look every 64th time in a match
+#if SPEED_V3
+static int s_pump, s_loadingPump;
+EXPORT int __cdecl skip_pump(void *) {
+    if (!s_levers) return 0;
+    if (in_match()) return (++s_pump & 63) != 0;
+    // After the window is created, the loading screen polls the same empty queue for every asset.
+    return ++s_loadingPump > 64 && (s_loadingPump & 31) != 0;
+}
+#else
 static int s_pump;
 EXPORT int __cdecl skip_pump(void *) { return s_levers && in_match() && (++s_pump & 63) != 0; }
+#endif
 // MilesAudioManager::update: takes and gives back the sound library's own mutex, two server round trips, with nothing to play
 static int s_sound;
 EXPORT int __cdecl skip_sound(void *) { return s_levers && in_match() && (++s_sound & 63) != 0; }
@@ -102,6 +113,11 @@ EXPORT void(__fastcall *o_00411DF0)(Ptr, void *, int, int, int) = 0;
 EXPORT void __fastcall r_00411DF0(Ptr drawable, void *, int a, int b, int c) { if (!in_match()) o_00411DF0(drawable, 0, a, b, c); }
 // TheLargeGroupAudio->run(member): crowd-sound bookkeeping, 2-3% of a match with the sound off
 EXPORT void __fastcall r_003D0F60(void *, void *, void *) {}
+#if SPEED_V3
+// The loading screen paints the shroud onto the minimap texture one pixel at a time, locking
+// the D3D surface per cell. Nothing reads those pixels; the simulation shroud lives elsewhere.
+EXPORT void __fastcall r_006C23B0(void *, void *, int, int, int) {}
+#endif
 // Radar::refreshObjectColor
 EXPORT void __fastcall r_00107A50(void *, void *, void *) {}
 // shroud display callback for the local player's cells (terrain shroud texture and radar)
@@ -507,6 +523,33 @@ static unsigned mix(unsigned h, Ptr s) {
     if (s) for (unsigned i = 0, n = *(unsigned short *)(s + 4); i < n; ++i) h = h * 31 + s[8 + i];
     return h * 31;
 }
+#if SPEED_V3
+typedef Inserted *(__fastcall *InsertCell)(Ptr, void *, Inserted *, Ptr *);
+static Ptr script_cell(Ptr engine, Ptr name, Ptr tree, InsertCell insert) {
+    Ptr pair[4] = {0, name, 0, 0};
+    ((Ptr *(__fastcall *)(Ptr, void *, Ptr *, Ptr *))CODE(0x003398F0))(engine, 0, pair, pair + 1);
+    FoundCounter *f = &s_counters[mix(mix((unsigned)tree, pair[0]), pair[1]) & 4095];
+    if (f->tree != tree || !same_name(P(f->node, 0x10), pair[0]) || !same_name(P(f->node, 0x14), pair[1])) {
+        Inserted result;
+        insert(tree, 0, &result, pair);
+        f->tree = tree; f->node = result.node;
+    }
+    typedef void (__fastcall *Release)(Ptr *);
+    ((Release)CODE(0x00887940))(pair);
+    ((Release)CODE(0x00887940))(pair + 1);
+    return f->node + 0x18;
+}
+EXPORT Ptr(__fastcall *o_00344C50)(Ptr, void *, Ptr) = 0;
+EXPORT Ptr __fastcall r_00344C50(Ptr engine, void *, Ptr name) {
+    if (!in_match()) return o_00344C50(engine, 0, name);
+    return script_cell(engine, name, engine + 0x16040, (InsertCell)CODE(0x003419F0));
+}
+EXPORT Ptr(__fastcall *o_00344F40)(Ptr, void *, Ptr) = 0;
+EXPORT Ptr __fastcall r_00344F40(Ptr engine, void *, Ptr name) {
+    if (!in_match()) return o_00344F40(engine, 0, name);
+    return script_cell(engine, name, engine + 0x1604C, (InsertCell)CODE(0x00341C70));
+}
+#else
 EXPORT Inserted *(__fastcall *o_00341C70)(Ptr, void *, Inserted *, Ptr *) = 0;
 EXPORT Inserted *__fastcall r_00341C70(Ptr tree, void *, Inserted *out, Ptr *pair) {
     if (!in_match()) return o_00341C70(tree, 0, out, pair);
@@ -519,6 +562,7 @@ EXPORT Inserted *__fastcall r_00341C70(Ptr tree, void *, Inserted *out, Ptr *pai
     f->tree = tree; f->node = out->node;
     return out;
 }
+#endif
 // Team::getRelationship and Player::getRelationship (friend, foe or neutral): hash lookups by team, then by player, called for every pair of units
 // that see each other. table: +8 first bucket, +0xC end, +0x14 entries; node: next, key, answer
 static __forceinline Ptr find_relation(Ptr table, unsigned key) {
@@ -548,3 +592,117 @@ EXPORT int __fastcall r_000F0E00(Ptr self, void *, Ptr team) {
     Ptr prototype = P(self, 4);
     return r_000D19C0(prototype ? P(prototype, 8) : 0, 0, team);
 }
+
+#if SPEED_V3
+// PathfindZoneManager: each variant builds five tables of connected zones. Retail looks up every possible
+// pair in the adjacency tree and relabels the entire component after each merge. Only the minimum id in
+// each component survives, so we can visit the actual edges in tree order and flatten once, in id order.
+typedef unsigned short Zone;
+struct ZoneSide { Zone type; int layer, unused; unsigned char flag1, flag2; Zone level; };
+struct ZoneEdge { Node node; unsigned key; ZoneSide a, b; };
+static void join(Zone *labels, unsigned first, unsigned a, unsigned b) {
+    while (labels[a - first] != a) a = labels[a - first];
+    while (labels[b - first] != b) b = labels[b - first];
+    if (a < b) labels[b - first] = (Zone)a;
+    else labels[a - first] = (Zone)b;
+}
+static void __fastcall connect_zones(Ptr area, Ptr manager, int variant) {
+    unsigned first = *(Zone *)(area + 0x130), size = *(Zone *)(area + 0x132);
+    Zone **table = (Zone **)(area + 0x134) + variant * 5;
+    Node *end = (Node *)P(manager, 0x235FC), *next = end;
+    for (Node *p = end->parent; p;) {
+        if ((((ZoneEdge *)p)->key >> 16) < first) p = p->right;
+        else { next = p; p = p->left; }
+    }
+    for (; next != end; next = r_0082B870(next)) {
+        ZoneEdge *edge = (ZoneEdge *)next;
+        unsigned x = edge->key >> 16, y = edge->key & 0xFFFF;
+        if (x >= first + size) break;
+        if (y < first || y >= first + size) continue;
+        const ZoneSide &a = edge->a, &b = edge->b;
+        int level = variant % 3;
+        if (level && (a.level > level) != (b.level > level)) continue;
+        if ((variant / 3 & 1) && a.flag1 != b.flag1) continue;
+        if ((variant / 3 & 2) && a.flag2 != b.flag2) continue;
+        if ((a.type == 2) == (b.type == 2)) join(table[3], first, x, y);
+        if (a.layer != b.layer) continue;
+        if (a.type == b.type) {
+            for (int i = 0; i < 5; ++i) if (i != 3) join(table[i], first, x, y);
+        } else if (!a.type || !b.type) {
+            // Type zero also joins types 2, 1 and 3 in the first, second and third tables respectively.
+            int t = a.type + b.type;
+            if (t <= 3) join(table[t == 1 ? 1 : t == 2 ? 0 : 2], first, x, y);
+        }
+    }
+    for (int i = 0; i < 5; ++i) {
+        Zone *labels = table[i];
+        for (unsigned j = 0; j < size; ++j) labels[j] = labels[labels[j] - first];
+    }
+}
+static const unsigned s_nextVariant = CODE(0x00407F81);
+EXPORT __declspec(naked) void r_0040725D() {
+    __asm {
+        mov ecx, esi
+        mov edx, [esp + 0x4C]
+        push [esp + 0x18]
+        call connect_zones
+        jmp dword ptr [s_nextVariant]
+    }
+}
+
+// The twelve independent variants connect the same bridge cells. Scan this slice of the map once,
+// preserving the engine's cell order within each variant and leaving the subsequent edge pass alone.
+static void __fastcall connect_bridges(Ptr manager, Ptr stack) {
+    Ptr *cells = (Ptr *)P(stack, 0x48);
+    Ptr layers = P(stack, 0x4C), bounds = P(stack, 0x50);
+    for (int y = I(stack, 0x38); y < I(stack, 0x30); ++y) {
+        for (int x = I(bounds, 0); x <= I(bounds, 8); ++x) {
+            Ptr cell = cells[x] + y * 16;
+            int flags = I(cell, 12), layer = flags >> 12 & 63;
+            if (layer < 2 || layer > 15 || (flags & 7)) continue;
+            int a = *(Zone *)(cell + 10), b = *(Zone *)(layers + layer * 0x44 + 0x30);
+            for (int i = 0; i < 12; ++i) {
+                Ptr t = manager + 24 * i;
+                ((void(__cdecl *)(int, int, Ptr, Ptr, Ptr, int))CODE(0x00403C90))(
+                    a, b, P(t, 0x2329C), P(t, 0x233BC), P(t, 0x234DC), I(manager, 0x23298));
+            }
+        }
+    }
+}
+static const unsigned s_afterBridges = CODE(0x00404CF7);
+EXPORT __declspec(naked) void r_00404C46() {
+    __asm {
+        test ebp, ebp
+        jnz done
+        mov ecx, ebx
+        mov edx, esp
+        call connect_bridges
+    done:
+        jmp dword ptr [s_afterBridges]
+    }
+}
+
+// Pathfinder footprint test: on ordinary unoccupied ground the overlap and non-overlap branches
+// are identical. OR the footprint's flags once, with no per-cell calls to the surface predicate.
+EXPORT int(__fastcall *o_003E0930)(Ptr, void *, Ptr, Ptr, Ptr) = 0;
+EXPORT int __fastcall r_003E0930(Ptr path, void *, Ptr object, Ptr query, Ptr previous) {
+    int r = I(query, 12), x0 = I(query, 0) - r, y0 = I(query, 4) - r;
+    int extent = r + (query[16] != 0), x1 = I(query, 0) + extent, y1 = I(query, 4) + extent;
+    if (I(query, 8) == 1 && x0 >= I(path, 0x14) && y0 >= I(path, 0x18) && x1 <= I(path, 0x1C) + 1 && y1 <= I(path, 0x20) + 1) {
+        unsigned flags = 0;
+        for (int x = x0; x < x1; ++x) {
+            Ptr column = ((Ptr *)P(path, 0x10))[x];
+            for (int y = y0; y < y1; ++y) flags |= I(column, y * 16 + 12) ^ 0x40;
+        }
+        // Only accept the all-clear result; other cells need retail's blocker ids, counts and early exits.
+        enum { AI_BLOCKED = 1 << 21, LAYER = 63 << 6, OCCUPANTS = 7 << 3, TERRAIN = 7 };
+        if (!(flags & (AI_BLOCKED | LAYER | OCCUPANTS | TERRAIN)) && (!(query[0x14] & 4) ||
+            ((I(query, 0x1C) & I(0x012B49FC, 0)) && !(flags & 0xD00000)))) {
+            I(query, 0x28) = I(query, 0x30) = 0;
+            query[0x2C] = query[0x2D] = query[0x2E] = 0;
+            return 1;
+        }
+    }
+    return o_003E0930(path, 0, object, query, previous);
+}
+#endif

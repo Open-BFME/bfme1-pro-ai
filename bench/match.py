@@ -1,7 +1,17 @@
 """Run one headless AI-vs-AI match. Prints one JSON line: why = end | maxframe | called | stall | wall | exit<N>.
 --stop "A1,A2|B1,B2" ends the game early once one side has at least twice the other's strength for two samples
-in a row from frame 1500 (strength = living units + 3 x buildings standing)."""
+in a row from frame 1500 (strength = living units + 3 x buildings standing).
+--env BFME_EXACT_CAP=N with --max-frame N requires a runner built with exact cap support."""
 import argparse,json,os,subprocess,time,pathlib,shutil,sys
+
+def check_exact_cap(env, max_frame):
+    caps = [kv for kv in env if kv.partition('=')[0].upper() == 'BFME_EXACT_CAP']
+    if not caps:
+        return False
+    if caps != [f'BFME_EXACT_CAP={max_frame}'] or not 1 <= max_frame <= 2147483647:
+        raise SystemExit('expected one --env BFME_EXACT_CAP=N matching --max-frame N (1..2147483647)')
+    return True
+
 def strength(sample,names):
     P={p['n']:p for p in sample['p']};return sum(P[n]['units']+3*(P[n]['bbuilt']-P[n]['blost']) for n in names)
 def called(samples,sides,ratio=2.0,k=2,start=1500):
@@ -18,6 +28,7 @@ if __name__=='__main__':
     A('--max-frame',type=int,default=9000);A('--wall',type=int,default=7200);A('--every',type=int,default=250);A('--mod');A('--prefix',required=True)
     A('--stall',type=int,default=240);A('--stop');A('--noobs',action='store_true');A('--env',action='append',default=[])
     o=a.parse_args()
+    exact = check_exact_cap(o.env, o.max_frame)
     if o.mod and not os.path.exists(o.mod):raise SystemExit(f'no mod {o.mod}')
     out=pathlib.Path(o.out);out.parent.mkdir(parents=True,exist_ok=True);out.unlink(missing_ok=True)
     sides=[s.split(',') for s in o.stop.split('|')] if o.stop else None
@@ -28,6 +39,8 @@ if __name__=='__main__':
     shutil.copy(pathlib.Path(__file__).parent/'Options.ini',prof/'Options.ini')
     env=dict(os.environ,DISPLAY=disp,WINEPREFIX=o.prefix,WINEDEBUG='-all',WINEDLLOVERRIDES='mscoree,mshtml=',LP_NUM_THREADS='1',BFME_DELAY='20',
      BFME_MAP=f'maps\\{o.map}\\{o.map}.map',BFME_SEED=str(o.seed),BFME_SLOTS=o.slots,BFME_LOG='Z:'+str(out).replace('/','\\'),BFME_EVERY=str(o.every))
+    # Only explicit --env is in the queue key. Wine variable names are case-insensitive.
+    env = {k: v for k, v in env.items() if k.upper() != 'BFME_EXACT_CAP'}
     if o.noobs:env['BFME_NOOBS']='1'
     for kv in o.env:k,v=kv.split('=',1);env[k]=v
     subprocess.run(['wineserver','-k'],env=env)             # a game left behind in this prefix by a killed runner would share our wineserver
@@ -45,6 +58,8 @@ if __name__=='__main__':
             for l in lines:
                 if l.startswith((b'{"ev":"s"',b'{"ev":"end"')):
                     e=json.loads(l);samples.append(e);frame=e['f']
+                    if exact and (e.get('exact_cap') != o.max_frame or frame > o.max_frame):
+                        why='exact_cap_mismatch';done=True;break
                     if e['ev']=='end':why='end';done=True
                 elif l.startswith(b'{"ev":"fatal"'):why='fatal';done=True
             if done:break
