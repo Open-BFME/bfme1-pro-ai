@@ -2,6 +2,10 @@
 
 These are **test runners**, not player executables. `SPEED_V3=1` opts into extra loading, script lookup and pathfinding hooks at build time. Without it `speedpatch.py` uses the existing speed layer. The exact frame limit is independent and off unless explicitly passed to a rebuilt runner.
 
+## Score a build
+
+`bench/score/score.py` plays a fixed set of 64, 256 or 640 games over all factions, maps and opponents, including EA's Hard AI with none, a third, two thirds and all of its bonus. It says at which bonus the build wins half, where it is weakest, how it differs from top players and what went wrong, and it compares two builds on the same seeds. See `bench/score/README.md`.
+
 ## Finite studies (Linux, Python 3.10+)
 
 For a budgeted search, follow `bench/learn/NATIVE.md`: build one headless family, freeze its settings and cases, then let `tournament.py` run a screen and a disjoint holdout. Each stage uses `series.py` and the batched `bench/nx` client. The separate `bench/checkpoint/README.md` diagnostic checks one instrumented predicate **offline**; it cannot resume, skip or score a game and is not a tournament binding.
