@@ -1,5 +1,7 @@
 # Script search against a frozen AI
 
+For headless native settings and staged tournaments against a stock opponent, see `bench/learn/NATIVE.md`.
+
 Run from the repository root, in a private checkout with the extracted `game/` used for `pro-ai.txt`.
 The example varies two paid hero purchase timings against the **frozen, no-bonus** Isengard and Mordor
 scripts. Both sides use the same brain. Nothing edits the AI, builds a new executable or publishes a winner.
