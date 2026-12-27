@@ -1,11 +1,18 @@
 #!/bin/bash
 # nx push NAME        upload build/NAME.nx.tgz (made by build.py) and register it as a build
 # nx fetch KEY        copy one game's telemetry to tele/KEY.jsonl
+# nx series JSON      check/submit an exact series window, one reply per game
+# nx fetch-many DIR KEY...  fetch traces to a fresh staging directory
 # nx variant NAME EXE  install a patched game exe as /srv/nextbfme/v/NAME (use with --variant NAME)
 # nx <command...>     run nxq.py on the VPS (bench, score, status, suites, game); see bench/nxq.py
 # One multiplexed SSH connection is shared by everyone on this machine, which avoids the VPS's connection resets.
 set -eu; cd "$(dirname "$0")/.."
 S=(ssh -o ControlMaster=auto -o "ControlPath=/tmp/nx-cm-%C" -o ControlPersist=900 -o ConnectTimeout=30 -o ServerAliveInterval=30)
+case "${1:-}" in
+  series|fetch-many)
+        mkdir -p -m700 .nx-series
+        S=(ssh -o ControlMaster=auto -o ControlPath=.nx-series/cm-%C -o ControlPersist=120 -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=2);;
+esac
 case "${1:-}" in
   push) rsync -a --timeout=180 -e "${S[*]}" build/"$2".nx.tgz netcup-agent:/srv/nextbfme/q/incoming/
         "${S[@]}" netcup-agent "python3 /srv/nextbfme/q/nxq.py register $(printf '%q' "$2")";;
@@ -13,6 +20,54 @@ case "${1:-}" in
         rsync -a --timeout=300 -e "${S[*]}" "$3" netcup-agent:/srv/nextbfme/q/incoming/"$2".exe
         "${S[@]}" netcup-agent "cd /srv/nextbfme && bin/mkvariant.sh $(printf '%q' "$2") q/incoming/$(printf '%q' "$2").exe && chown -R bfme v/$(printf '%q' "$2") && rm q/incoming/$(printf '%q' "$2").exe && sha256sum v/$(printf '%q' "$2")/lotrbfme.exe | cut -c1-16";;
   fetch) mkdir -p tele; rsync -a --timeout=180 -e "${S[*]}" netcup-agent:/srv/nextbfme/q/tele/"$2".jsonl tele/;;
-  "") sed -n 2,6p "$0";;
+  series) "${S[@]}" netcup-agent "cd /srv/nextbfme/q && python3 -Bu - $(printf '%q' "$2")" <<'PY'
+import json, re, subprocess, sys, nxq
+
+plan = json.loads(sys.argv[1])
+
+def idle():
+    # The worker loop renames pending -> running. Check pending first, including
+    # our own, so we never intentionally build an idle-work backlog.
+    if any((nxq.Q/'pending').glob('*.json')):
+        return False
+    running = {p.stem for p in (nxq.Q/'running').glob('*.json')}
+    workers = (nxq.Q/'workers').read_text().split()
+    return running <= set(plan['background']) and len(running) + plan['reserve'] < len(workers)
+
+def request(key, cmd, exe, mod):
+    if not re.fullmatch('[0-9a-f]{20}', key):
+        raise ValueError('bad key')
+    for state in ('pending', 'running', 'done', 'failed'):
+        try:
+            raw = (nxq.Q/state/(key+'.json')).read_text()
+        except FileNotFoundError:
+            continue
+        json.loads(raw)  # The worker writes terminal receipts in place.
+        return state, raw
+    if not cmd or cmd[0] != 'run':
+        raise ValueError('lost accepted game '+key)
+    if plan['background'] is not None and not idle():
+        return 'deferred', None
+    path = nxq.build(cmd[2])['Gondor']
+    variant = cmd[cmd.index('--variant')+1]
+    if path != str(nxq.Q/'mods'/(mod+'.big')) or nxq.sha_cached(nxq.Q/'mods'/(mod+'.big')) != mod:
+        raise ValueError('Gondor registration mismatch: '+cmd[2])
+    if nxq.sha_cached(nxq.ROOT/'v'/variant/'lotrbfme.exe') != exe or exe in nxq.SAME:
+        raise ValueError('executable mismatch or aliased: '+variant)
+    if plan['background'] is not None and not idle():
+        return 'deferred', None
+    line = subprocess.check_output([sys.executable, '-B', 'nxq.py', *cmd], text=True, timeout=30)
+    if line.split()[:1] != [key]:
+        raise ValueError('unexpected submission: '+line)
+    return 'submitted', line.strip()
+
+for item in plan['requests']:
+    print(json.dumps(request(*item)))
+PY
+        ;;
+  fetch-many) dest=$2; shift 2
+        for key in "$@"; do [[ $key =~ ^[0-9a-f]{20}$ ]] || exit 2; done
+        printf '%s.jsonl\n' "$@" | rsync -az --timeout=120 --files-from=- -e "${S[*]}" netcup-agent:/srv/nextbfme/q/tele/ "$dest/";;
+  "") sed -n 2,8p "$0";;
   *) "${S[@]}" netcup-agent "python3 /srv/nextbfme/q/nxq.py $(printf '%q ' "$@")";;
 esac
