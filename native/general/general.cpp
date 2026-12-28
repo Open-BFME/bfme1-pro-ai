@@ -1,11 +1,13 @@
 // The general: owns a player from the first second to the last. The scripts of that player rest (rule() in brain.cpp).
 #include "general.h"
 #include "../factions/gondor.h"
+#include "../factions/isengard.h"
 #include "../factions/rohan.h"
 #include "../factions/mordor.h"
 #define FACTION(side, F, scout, post, keeps_shares, heroes_count, plays) {side, F##_BREEDS, sizeof(F##_BREEDS) / sizeof(Breed), F##_FARMS, F##_PLOTS, F##_PLOT_HOUSES, post, F##_FLOORS, scout, F##_POWERS, sizeof(F##_POWERS) / sizeof(Power), F##_STRATEGIES, sizeof(F##_STRATEGIES) / sizeof(Strategy), keeps_shares, heroes_count, plays}
 static const Faction FACTIONS[] = {
     FACTION("Gondor", GONDOR, "RohanPippin", "Command_UnpackOutpost", 0, 0, 1),
+    FACTION("Isengard", ISENGARD, 0, "Command_UnpackOutpost", 0, 1, 0),
     FACTION("Rohan", ROHAN, "RohanMerry", "Command_UnpackOutpost", 1, 1, 1),
     FACTION("Mordor", MORDOR, 0, "Command_UnpackOutpost", 1, 1, 1),
 };
