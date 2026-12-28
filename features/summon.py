@@ -4,7 +4,8 @@ ORDER=40
 POWER={'ElvenAllies':'b_Spell - Elven Allies - When Attacking','RangerAllies':'b_Spell - Ranger Allies - When Attacking','RohanAllies':'b_Spell - Rohan Allies - When Attacking',
        'EntAllies':'b_Spell - Ent Allies - When Attacking','ArmyoftheDead':'b_Spell - Army of the Dead - When Attacking','BalrogAlly':'b_Spell - Balrog - When Attacking'}
 EAGLES='b_Spell - Eagle Allies - When Ready'
-BASE=('Castle_Flags','Camp_Flags','Camp_Keeps');ARMY=('Gondor_Units','Rohan_Units','Isengard_Units','Mordor_Units')
+BASE=('Flag_All','Camp_Keeps')            # Camp_Flags and Castle_Flags alone lack the OutpostFlag, and a claimed outpost keeps it as its centre
+ARMY=('Gondor_Units','Rohan_Units','Isengard_Units','Mordor_Units')
 def distance_between_obj():
     """No shipped script uses this condition, so mapedit has no signature for it (engine: condition template 113)."""
     sig=e._signatures();ver,_,_,extra=sig['Condition','DISTANCE_BETWEEN_TEAM']
