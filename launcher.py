@@ -54,6 +54,10 @@ def version():
     return h.hexdigest()[:12].upper()
 
 
+def made_for(base):
+    return f'{version()}-{base[ORIGINAL][:8].upper()}'      # the patched exe holds the original it was made from
+
+
 def generate(game, work):
     # extract.py and build.py clean their own output folders; never run them in a checkout.
     for name in sources():
@@ -211,7 +215,7 @@ class Launcher:
                 self.files[path.name] = identity(path)
                 if self.files[path.name][2] != hashlib.sha256(content).hexdigest():
                     raise ValueError(f'File changed during setup: {path}')
-            self.build = version()
+            self.build = made_for(base)
             self.save()
         except BaseException:
             for path in created:
@@ -228,8 +232,8 @@ class Launcher:
         present = self.owned()
         if len(present) != 2:
             raise ValueError('Pro AI files missing. Choose Rebuild / Update to rebuild them.')
-        if self.build != version():
-            raise ValueError('Different Pro AI version installed. Choose Rebuild / Update.')
+        if self.build != made_for(base):
+            raise ValueError('Your game or Pro AI has a new version. Choose Rebuild / Update, then compare match codes.')
         return self.match_code(base)
 
     def enable(self, code):

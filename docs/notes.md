@@ -14,8 +14,8 @@
 - `EVAL_TEAM_HEALTH` is living soldiers over battalion size. It can recover at a Well.
 - **Never use `TEAM_GUARD_OBJECT` on something that can die.** An order to a busy unit is stored with the target's
   id; if the target is dead when the order runs, the game crashes (`AIUpdateInterface::privateGuardObject`, null
-  object, `0x00679407`). `TEAM_GUARD_TEAM` is safe. The patched exe repairs this crash and the two below (`native/fixes.cpp`); the rules
-  stay for those who play the mod with the original exe.
+  object, `0x00679407`). `TEAM_GUARD_TEAM` is safe. The patched exe repairs this crash and the two below (`native/fixes.cpp`), and since 28 Dec 2026
+  the game's own exe does; the rules stay for those who play the mod with an older one.
 - **Never merge battalions from a script on a team** (`RECRUIT_COMBO_UNITS_FROM_TEAM`). Team scripts run while battalions
   that died or changed formation in the same frame are still in their team as empty, destroyed copies; merging one with a
   banner carrier crashes the game a frame later (`0x00678833`). Player scripts run before any such copy is made. EA's

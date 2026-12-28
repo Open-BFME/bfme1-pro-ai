@@ -104,7 +104,7 @@ What to know:
 
 ## Crashes of the original game, repaired
 
-`fixes.cpp` repairs four faults of the game itself, for everybody who plays with the patched exe, with or without a brain. Each does something
+`fixes.cpp` repairs four faults of the game itself, for everybody who plays with the patched exe, with or without a brain. The exe of 28 Dec 2026 has the 2.22 team's own repairs of the same four; there ours stay out (`EXES` in `build.py`). Each does something
 only where the game used to crash; a match without such a moment is the same, move for move.
 
 | Crash at | What happened | Now |
@@ -125,7 +125,7 @@ only where the game used to crash; a match without such a moment is the same, mo
 
 ## Build and test
 
-    python3 native/build.py OPEN_BFME_1 lotrbfme.exe                    # payload.bin, what patch.py installs
+    python3 native/build.py OPEN_BFME_1 OLD.exe NEW.exe                 # both exes of EXES in build.py -> payload.bin, what patch.py installs
     python3 native/build.py OPEN_BFME_1 lotrbfme.exe --test RUNNER OUT  # the same in the headless test runner (bench/)
 
 Environment variables, read at the start of a match (in a network game they must be the same for everybody):

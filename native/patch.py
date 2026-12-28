@@ -21,8 +21,9 @@ def table(ini=None):
 def apply(exe,payload,numbers):
     """exe with the payload's section added, its hooks written and the table of matchups filled in. The payload was linked for exactly this image."""
     head,_,body=payload.partition(b'\n');h=json.loads(head);code=zlib.decompress(body);b=bytearray(exe)
-    if hashlib.sha256(exe).hexdigest()!=h['exe']:
-        raise SystemExit(f"This is not the game's exe of Patch 2.22 that Pro AI was made for.\n  expected sha256 {h['exe']}\n  this file has   {hashlib.sha256(exe).hexdigest()}\nNothing was written.")
+    sha=hashlib.sha256(exe).hexdigest()
+    if sha not in h['exes']:
+        raise SystemExit(f"This is not an exe of Patch 2.22 that this Pro AI was made for. If the patch is newer, get the newest Pro AI.\n  known sha256  {' or '.join(h['exes'])}\n  this file has {sha}\nNothing was written.")
     pe,table,S=sections(b);at=h['section'];align=lambda v,a:(v+a-1)//a*a
     if end_of_image(b)!=at:raise SystemExit('payload.bin and the exe do not belong together')
     entry=table+40*len(S);header=struct.unpack_from('<I',b,pe+24+60)[0]
@@ -31,6 +32,7 @@ def apply(exe,payload,numbers):
     code=bytearray(code.ljust(align(len(code),0x1000),b'\0'))
     jump=lambda op,src,dst:bytes([op])+struct.pack('<i',dst-src-5)
     for q in h['hooks']:                                       # hook -> our code -> the instructions it replaced -> back
+        if q['repair'] and not h['exes'][sha]:continue         # that exe has a repair of its own there
         o=offset(b,q['at']);n=q['taken'];end=q['code']+len(q['shim'])//2
         block=bytes.fromhex(q['shim'])+bytes(b[o:o+n]);block+=jump(0xE9,at+end+n,q['at']+n)
         code[q['code']:q['code']+len(block)]=block

@@ -67,9 +67,9 @@ def digest(path, on_chunk=None):
 
 
 def base_hashes(game, progress=None):
-    expected = json.loads(PAYLOAD.read_bytes().split(b'\n', 1)[0])['exe']
+    expected = json.loads(PAYLOAD.read_bytes().split(b'\n', 1)[0])['exes']
     hashes = {}
-    files = {ORIGINAL: expected, **BASE}
+    files = {ORIGINAL: tuple(expected), **BASE}
     if progress:
         total = done = 0
         percent = -1
@@ -97,7 +97,8 @@ def base_hashes(game, progress=None):
                 raise ValueError(f'Unsupported Patch 2.22 maps: {game / name}\n'
                                  f'Found SHA-256: {actual}\nBoth players need the same map set ({ids}).')
             raise ValueError(f'Unsupported BFME 1 Patch 2.22 build: {game / name}\n'
-                             f'Expected SHA-256: {wanted}\nFound: {actual}')
+                             f'Expected SHA-256: {" or ".join(allowed)}\nFound: {actual}\n'
+                             'If your game was updated, get the newest Pro AI Launcher.')
         hashes[name] = actual
     return hashes
 

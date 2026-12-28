@@ -1,4 +1,5 @@
 """Offline: python3 -m unittest bench.test_launcher (no game or Wine required)."""
+import hashlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -59,10 +60,11 @@ class MapsTest(unittest.TestCase):
     def test_known_map_sets_use_distinct_actual_digests_and_unknown_is_refused(self):
         maps = compat.BASE[compat.MAPS]
         self.assertEqual(len(maps), 2)
-        expected = json.loads(compat.PAYLOAD.read_bytes().split(b'\n', 1)[0])['exe']
+        expected = json.loads(compat.PAYLOAD.read_bytes().split(b'\n', 1)[0])['exes']
+        self.assertEqual(len(expected), 2)
         codes = set()
-        for value in (*maps, '0' * 64):
-            files = {**compat.BASE, ORIGINAL: expected, compat.MAPS: value}
+        for exe, value in ((exe, value) for exe in expected for value in (*maps, '0' * 64)):
+            files = {**compat.BASE, ORIGINAL: exe, compat.MAPS: value}
             with patch.object(compat, 'digest', side_effect=lambda p, callback: files[p.name]):
                 if value not in maps:
                     with self.assertRaisesRegex(ValueError, 'Unsupported Patch 2.22 maps'):
@@ -71,7 +73,7 @@ class MapsTest(unittest.TestCase):
                     actual = compat.base_hashes(Path('.'))
                     self.assertEqual(actual[compat.MAPS], value)
                     codes.add(compat.fingerprint(actual, 'exe', 'mod'))
-        self.assertEqual(len(codes), 2)
+        self.assertEqual(len(codes), 4)
 
 
 class LauncherTest(unittest.TestCase):
@@ -86,7 +88,7 @@ class LauncherTest(unittest.TestCase):
             (self.game / name).write_bytes(data)
         hashes = {name: compat.digest(self.game / name) for name in self.base}
         payload = root / 'payload.bin'
-        payload.write_text(json.dumps({'exe': hashes.pop(ORIGINAL)}))
+        payload.write_text(json.dumps({'exes': {hashes.pop(ORIGINAL): True, hashlib.sha256(b'updated').hexdigest(): False}}))
         self.helper = root / 'Pro-AI-Windows.exe'
         self.link = root / LINK
         template = root / 'template.lnk'
@@ -167,6 +169,22 @@ class LauncherTest(unittest.TestCase):
         finally:
             path.write_bytes(self.base[compat.MAPS])
         start.assert_not_called()
+
+    @patch('launcher.subprocess.Popen')
+    def test_game_updated_to_the_other_known_exe_asks_for_a_rebuild(self, start):
+        code = self.app.install()
+        path = self.game / ORIGINAL
+        path.write_bytes(b'updated')
+        try:
+            for action in (self.app.play, self.app.active_code, self.app.code):
+                with self.assertRaisesRegex(ValueError, 'Choose Rebuild / Update'):
+                    action()
+            app = Launcher(self.home, self.helper)
+            self.assertNotEqual(app.install(), code)
+            app.play()
+            start.assert_called_once()
+        finally:
+            path.write_bytes(self.base[ORIGINAL])
 
     @patch('launcher.registered_game')
     def test_detect_registry_default_and_saved_selection(self, registered):
