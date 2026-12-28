@@ -8,7 +8,9 @@ import importlib.util
 spec=importlib.util.spec_from_file_location('proai_patch',HERE/'patch.py');patch=importlib.util.module_from_spec(spec);spec.loader.exec_module(patch)
 # rva, our function, its arguments, and for a hook that may swallow the call the bytes its `ret` pops
 HOOKS=[(0x0034B9A0,'brain_frame',('ecx',),None),                    # ScriptEngine::update: once per logic frame
-       (0x00277780,'brain_command',('ecx','stack:0'),4)]            # AIUpdateInterface::aiDoCommand(parms)
+       (0x00277780,'brain_command',('ecx','stack:0'),4),            # AIUpdateInterface::aiDoCommand(parms)
+       (0x00346560,'script_begins',(),None),                        # ScriptEngine::executeActions
+       (0x003469B0,'script_ends',(),None)]                          # and its only way out
 FIXES=[(0x00226674,'fix_taken_twice',('edi',),None),                 # fixes.cpp: repairs of the game's own crashes, with or without a brain
        (0x002265F0,'fix_take_deleted',('stack:0',),4),
        (0x0023CADB,'fix_combine_deleted',('eax','esi','edi'),None,'eax'),   # the last item: our result goes on in this register

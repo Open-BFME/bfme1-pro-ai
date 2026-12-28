@@ -1,5 +1,6 @@
 // check.cpp: only in the headless test runner. With BFME_LISTS=1 it looks at every container (battalion, beast, tower, tunnel) after every
-// frame: each man it lists must exist, be alive and name this container as his holder; and each object's team must exist. A line
+// frame: each man it lists must exist, be alive and name this container as his holder; each object's team must exist; and nobody may be immortal
+// without being in his last rage. A line
 // {"ev":"lists",...} in BFME_LOG for each fault, for each case that fixes.cpp repairs, and a count every 50 seconds. It only reads.
 namespace check {
 struct FILE;
@@ -70,6 +71,18 @@ extern "C" __declspec(dllexport) void __cdecl check_lists() {
         if (team && s_live[slot_of(team)] == 0) tell("a building remembers a deleted team", o, 0, (int)team, 0);
         team = AT(o, 0x23C);
         if (team && s_live[slot_of(team)] == 0) tell("in a deleted team", o, 0, (int)team, 0);
+    }
+    for (o = AT(TheGameLogic, 0xA8); o; o = AT(o, NEXT)) {        // a DelayedDeathBody that takes no more damage until the last rage is over
+        enum { DELAYED_DEATH = 0x010A7CF8, ARMED = 0xD1, STARTED = 0xD0, BODY = 0x200, AI = 0x204, LAST_RAGE = 45 /* AIRampageState */ };
+        Ptr body = AT(o, BODY), ai = AT(o, AI), state = ai ? AT(AT(ai, 0x30), 0x1C) : 0;
+        if (body == 0 || NUM(body, 0) != DELAYED_DEATH || !body[ARMED] || body[STARTED] || *(o + FLAGS) & 1) continue;
+        if (state && NUM(state, 4) == LAST_RAGE) tell("last rage", o, 0, 0, 0);
+        else {                                                // two frames pass between the rage and the death
+            static struct { int id, frames; } s_late[256];
+            int i = NUM(o, ID) & 255;
+            if (s_late[i].id != NUM(o, ID)) { s_late[i].id = NUM(o, ID); s_late[i].frames = 0; }
+            if (++s_late[i].frames == 10) tell("cannot die", o, 0, 0, 0);
+        }
     }
     if (++s_frames % 250 == 0) { c_fprintf(s_log, "{\"ev\":\"lists\",\"f\":%d,\"frames\":%d,\"battalions\":%d,\"empty\":%d,\"men\":%d}\n", frame(), s_frames, s_battalions, s_empty, s_men); c_fflush(s_log); }
 }

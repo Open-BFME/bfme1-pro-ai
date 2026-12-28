@@ -50,7 +50,7 @@ static int s_tokens[MAX_PLAYERS], s_relation[MAX_PLAYERS][MAX_PLAYERS], s_orders
 static int s_unit_at[4 * HASH];                              // object id -> 1 + index in s_units, this frame
 static struct { int frame, player, behaviour, code, target; float x, y; } s_click;   // the last order that cost one
 static Ptr s_player;
-static int s_me, s_frame, s_behaviour, s_mine, s_started, s_on, s_players, s_enabled[MAX_BEHAVIOURS], s_wake[MAX_PLAYERS];
+static int s_me, s_frame, s_behaviour, s_mine, s_started, s_on, s_players, s_enabled[MAX_BEHAVIOURS], s_wake[MAX_PLAYERS], s_scripts;
 static FILE *s_log;
 static unsigned s_cycles, s_cycles_most;
 
@@ -722,10 +722,14 @@ extern "C" __declspec(dllexport) void __cdecl brain_frame(void *) {
     s_cycles += spent; if (spent > s_cycles_most) s_cycles_most = spent;
     if (now % 250 == 0) report();
 }
-// Entry of AIUpdateInterface::aiDoCommand: non-zero makes the engine drop the command. Only a script's order to a claimed
-// unit is dropped; what the engine itself decides (source AI) passes.
+// Around ScriptEngine::executeActions, through which every action of a map's or an AI's script goes; a subroutine calls it again from inside.
+extern "C" __declspec(dllexport) void __cdecl script_begins() { ++s_scripts; }
+extern "C" __declspec(dllexport) void __cdecl script_ends() { --s_scripts; }
+// Entry of AIUpdateInterface::aiDoCommand: non-zero makes the engine drop the command. Only a script's order to a claimed unit is dropped.
+// The source alone does not tell: the game's own rules also give orders as FROM_SCRIPT. A dying troll's last rage is one; the game has made him
+// immortal for it just before, so without that order he never died. A burning Ent's run to the water is another.
 extern "C" __declspec(dllexport) int __cdecl brain_command(void *command_interface, void *parms) {
-    if (!s_on || s_mine || I(parms, 4) != FROM_SCRIPT || (unsigned)(I(TheGameLogic, 0x3C) - s_frame) > 1) return 0;
+    if (!s_on || s_mine || s_scripts == 0 || I(parms, 4) != FROM_SCRIPT || (unsigned)(I(TheGameLogic, 0x3C) - s_frame) > 1) return 0;
     Memory *m = recall(I(PTR(command_interface, 8 - 0x20), 0x74));   // the interface sits at +0x20 of the AI module, its object at +8
     if (m == 0 || m->claim == 0 || m->until <= s_frame) return 0;
     m->held.have = 1; m->held.cmd = I(parms, 0); m->held.x = F(parms, 8); m->held.y = F(parms, 0xC);

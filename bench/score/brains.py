@@ -5,12 +5,15 @@ as usual. The first brain obeys BFME_BRAIN and BFME_BRAINPLAYERS, the second BFM
 source is compiled into a namespace of its own, and the two hooks call one after the other. Same requirements as native/build.py."""
 import pathlib, re, shutil, subprocess, sys, tempfile
 
-NAMES = ['brain_frame', 'brain_command', 'beacons_allowed', '_fltused']
+NAMES = ['brain_frame', 'brain_command', 'script_begins', 'script_ends', 'beacons_allowed', '_fltused']
 BOTH = '''extern "C" int _fltused = 0;
 extern "C" __declspec(dllexport) void __cdecl brain_frame(void *engine) { own::own_brain_frame(engine); rival::rival_brain_frame(engine); }
 extern "C" __declspec(dllexport) int __cdecl brain_command(void *unit, void *parms) {
+    if (own::s_scripts == 0) return 0;      // for an older brain too: the released one kept dying trolls alive (native/brain.cpp, brain_command)
     return own::own_brain_command(unit, parms) || rival::rival_brain_command(unit, parms);      // each holds back scripts from units it has claimed
 }
+extern "C" __declspec(dllexport) void __cdecl script_begins() { own::own_script_begins(); }
+extern "C" __declspec(dllexport) void __cdecl script_ends() { own::own_script_ends(); }
 extern "C" __declspec(dllexport) int __fastcall beacons_allowed(void *logic) { return own::own_beacons_allowed(logic); }
 '''
 

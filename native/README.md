@@ -104,6 +104,7 @@ who are walking out of halls that are about to fall, again and again. Without th
 
 `patch.py` appends one section with our code to the exe and changes: the entry of `ScriptEngine::update` (the brain runs
 there, once per logic frame, before the scripts), the entry of `AIUpdateInterface::aiDoCommand` (a script's order to a
-claimed unit is dropped), three instructions behind the beacon key, and the five places of `fixes.cpp`. Orders are given to the battalion's object, as a
+claimed unit is dropped), the beginning and the end of `ScriptEngine::executeActions` (so that only a script's order is dropped: the game's own
+rules give orders under the same mark, a dying troll's last rage for one), three instructions behind the beacon key, and the five places of `fixes.cpp`. Orders are given to the battalion's object, as a
 player's click does; orders to single soldiers do not hold. State lives in the section, starts at zero with every match,
 and is not in saved games: after loading, the brain starts afresh.

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """lists.py TRACE...: what native/check.cpp found in games played with BFME_LISTS=1 (.jsonl or .jsonl.gz). Exit 1 if a container ever listed a
-man who was dead, deleted or held by somebody else, if a building remembered a deleted team, or if the check did not run."""
+man who was dead, deleted or held by somebody else, if a building remembered a deleted team, if a troll or Mumak was
+immortal without being in his last rage, or if the check did not run."""
 import collections, gzip, json, sys
 
-CASES = {'nested', 'a destroyed man taken in', 'asked to combine with a destroyed one', 'ordered to guard nobody'}   # what used to lead to a fault; no fault itself
+CASES = {'nested', 'last rage', 'a destroyed man taken in', 'asked to combine with a destroyed one', 'ordered to guard nobody'}   # what used to lead to a fault; no fault itself
 
 
 def read(path):
