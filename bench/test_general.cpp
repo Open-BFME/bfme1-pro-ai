@@ -186,6 +186,28 @@ int main() {
         assert(shunned(3000, 0) && !shunned(2000, 0) && g->shun_next == 1);
         now += GIVEN_UP + 5; assert(!shunned(3000, 0));
     }
+    // ---- Two sound trolls open a castle, dying ones do not. An army stays before the gate while one of them strikes at it, leaves after a minute
+    // in which nobody did, and comes back with one troll more or after five minutes
+    {
+        g->faction = 1; while (std::strcmp(FACTIONS[g->faction - 1].side, "Mordor")) ++g->faction;
+        const Faction &f = FACTIONS[g->faction - 1];
+        for (int i = 0; i < SHUNS; ++i) g->shun_until[i] = 0;
+        world.clear(); now = 5000; g->held = g->held_until = 0;
+        for (int i = 0; i < 2; ++i) put("MordorMountainTroll", OWN, MONSTER, 3000, 0, 1).health = 0.1f;
+        assert(!can_open());
+        for (Unit &u : world) u.health = 1;
+        assert(can_open());
+        Squad s = {}; s.x = 3500;
+        int gate = put("RohanGateDoor", ENEMY, BUILDING, 3100, 0, 1).id, stays = 0;
+        world[0].target = gate; world[0].fighting = 1;
+        for (int i = 0; i < 200; ++i) { now += 5; assert(works_on_castle(&f, &s)); }
+        world[0].fighting = 0;
+        while (works_on_castle(&f, &s)) { now += 5; ++stays; }
+        assert(stays >= 58 && stays <= 61 && shunned(3500, 0) && !can_open());
+        put("MordorMountainTroll", OWN, MONSTER, 0, 0, 1); assert(can_open());
+        world.pop_back(); now += 1505; assert(can_open());
+        g->held_until = 0;
+    }
     // ---- A farm that falls anyway is sold; one that somebody stands by is not
     {
         const Faction &f = FACTIONS[0];
