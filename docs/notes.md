@@ -31,6 +31,23 @@
   gifts only to lower difficulties. A stock opponent keeps its bonuses. Run `python3 -m unittest bench.test_fair`
   after extraction to check the multipliers and all 33 gift sites.
 
+## 0.2.0: the general against EA's Hard AI (28 Dec 2026)
+
+One against one, `bench/score` standard size, `--game-maths`: 58 games a faction, same maps, seats and seeds for both versions. 48 of them are
+against EA's Hard AI with none, a third, two thirds and all of its bonus, 12 each. A win needs the end of the other side within 30 minutes.
+
+| Hard AI | Won, 0.1.4 | Won, 0.2.0 | EA without its bonus | EA with all of it |
+|---|---:|---:|---:|---:|
+| Gondor | 7 | 31 | 12 of 12 | 0 of 12 |
+| Rohan | 14 | 29 | 12 of 12 | 0 of 12 |
+| Mordor | 21 | 27 | 12 of 12 | 0 of 12 |
+| Isengard | 21 | not played by the general | | |
+
+- Until 0.1.4 badly hurt trolls could not die. Mordor's 21 were won with that fault; with it the general won 35, without it 27.
+- Gondor and Rohan were measured before the last two repairs (trolls die; an army leaves a shut gate at which nobody works). 16 of their games
+  each, played again with them, came out about the same.
+- Isengard: the general won 16 where the scripts won 21, so they keep it (`plays` in `general.cpp`).
+
 ## Historical Round 7 results (25 Dec 2026)
 
 These games predate the removal of Hard’s economic bonuses. They do not measure the current default.

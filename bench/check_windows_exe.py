@@ -1,6 +1,6 @@
 """Check an unsigned build against the clean tree and pinned runtime before signing."""
 import hashlib
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import sys
 from zipfile import ZipFile
 
@@ -30,8 +30,11 @@ if __name__ == '__main__':
     for n, (item, name) in enumerate(zip(resources[10], sorted(expected)), 100):
         entry = item.directory.entries[0].data.struct
         assert item.id == n and pe.get_data(entry.OffsetToData, entry.Size) == expected[name], name
+    for name in expected:                                     # the stub creates each folder before it writes the files
+        for folder in list(PureWindowsPath(name).parents)[:-1]:
+            assert f'\\{folder}\0'.encode('utf-16-le') in exe.read_bytes(), folder
     manifest = resources[24][0].directory.entries[0].data.struct
     assert b'level="asInvoker"' in pe.get_data(manifest.OffsetToData, manifest.Size)
     version = pe.FileInfo[0][0].StringTable[0].entries
-    assert version[b'ProductName'] == b'BFME 1 Pro AI' and version[b'ProductVersion'] == b'0.1.4'
+    assert version[b'ProductName'] == b'BFME 1 Pro AI' and version[b'ProductVersion'] == b'0.2.0'
     print(f'Windows GUI, asInvoker, no overlay, {len(expected)} verified files: {exe.name}')
