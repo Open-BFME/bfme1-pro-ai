@@ -5,7 +5,7 @@ as usual. The first brain obeys BFME_BRAIN and BFME_BRAINPLAYERS, the second BFM
 source is compiled into a namespace of its own, and the two hooks call one after the other. Same requirements as native/build.py."""
 import pathlib, re, shutil, subprocess, sys, tempfile
 
-NAMES = ['brain_frame', 'brain_command', 'script_begins', 'script_ends', 'beacons_allowed', '_fltused']
+NAMES = ['brain_frame', 'brain_command', 'brain_script', 'brain_teams', 'script_begins', 'script_ends', 'beacons_allowed', 'match_table', '_fltused']
 BOTH = '''extern "C" int _fltused = 0;
 extern "C" __declspec(dllexport) void __cdecl brain_frame(void *engine) { own::own_brain_frame(engine); rival::rival_brain_frame(engine); }
 extern "C" __declspec(dllexport) int __cdecl brain_command(void *unit, void *parms) {
@@ -16,14 +16,21 @@ extern "C" __declspec(dllexport) void __cdecl script_begins() { own::own_script_
 extern "C" __declspec(dllexport) void __cdecl script_ends() { own::own_script_ends(); }
 extern "C" __declspec(dllexport) int __fastcall beacons_allowed(void *logic) { return own::own_beacons_allowed(logic); }
 '''
+# A brain with a general rests the scripts of the players it owns; an older one has no say in that
+RESTS = '''extern "C" __declspec(dllexport) int __cdecl brain_script(void *engine, void *script) { return %s; }
+extern "C" __declspec(dllexport) int __cdecl brain_teams(void *ai) { return %s; }
+'''
 
 
 def main(ours, theirs, open_bfme, retail, runner, out):
     with tempfile.TemporaryDirectory(dir=pathlib.Path(out).resolve().parent) as tmp:
         native = pathlib.Path(tmp) / 'native'
         native.mkdir()
-        for name in ('build.py', 'patch.py', 'fixes.cpp', 'check.cpp', 'stress.cpp'):
+        for name in ('build.py', 'patch.py', 'matchups.py', 'fixes.cpp', 'check.cpp', 'stress.cpp', 'general/sorts.h'):
+            (native / name).parent.mkdir(exist_ok=True)
             shutil.copy(pathlib.Path(ours) / 'native' / name, native / name)
+        (pathlib.Path(tmp) / 'game').symlink_to((pathlib.Path(ours) / 'game').resolve())      # patch.py takes the matchups from the ini files there
+        generals = [space for space, tree in (('own', ours), ('rival', theirs)) if 'int __cdecl brain_script(' in (pathlib.Path(tree) / 'native/brain.cpp').read_text()]
         source = ''
         for space, tree in (('own', ours), ('rival', theirs)):
             shutil.copytree(pathlib.Path(tree) / 'native', native / space, ignore=shutil.ignore_patterns('*.bin', '__pycache__'))
@@ -33,7 +40,7 @@ def main(ours, theirs, open_bfme, retail, runner, out):
         if n != 2:
             raise SystemExit(f'{theirs}: expected two settings in brain.cpp, found {n}')
         main_file.write_text(text)
-        (native / 'brain.cpp').write_text(source + ''.join(f'#undef {n}\n' for n in NAMES) + BOTH)
+        (native / 'brain.cpp').write_text(source + ''.join(f'#undef {n}\n' for n in NAMES) + BOTH + RESTS % (' || '.join(f'{g}::{g}_brain_script(engine, script)' for g in generals) or '0', ' || '.join(f'{g}::{g}_brain_teams(ai)' for g in generals) or '0'))
         subprocess.run([sys.executable, '-B', str(native / 'build.py'), open_bfme, retail, '--test', runner, out], check=True)
 
 

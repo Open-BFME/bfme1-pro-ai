@@ -51,7 +51,7 @@ static void pikes() {
         if (d < CONTACT) attack(u, r); else if (u->order == MOVING) stop(u);
     }
     if (p->v[0]) for (Unit *ward = 0; (ward = next(ward, OWN, SIEGE | MONSTER)) != 0;) {
-        if (ward->kind & MONSTER && !named(ward, "Mumak")) continue;
+        if (ward->kind & MONSTER && (ruled() || !named(ward, "Mumak"))) continue;      // a general's Mumakil walk with his army, and an order for every step beside them ate up half of all
         for (int sort = 0; sort < 2; ++sort) {
             u = free_one(sort ? throwers : spears, ward->x, ward->y, ESCORT, 0);
             if (!u || !claim(u, 3)) continue;

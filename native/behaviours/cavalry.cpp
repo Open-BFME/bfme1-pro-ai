@@ -155,6 +155,6 @@ static void cavalry() {
             if (step_back(u, n, x, y, 260)) say("steps_back", u, whole(left * 10), u->fighting);
             for (int i = 0; i < 16; ++i) if (n->v[3] && p->v[i] == n->v[3]) p->v[i] = 0;     // guarded: another farm, until this one is seen again
             n->v[3] = 0;
-        } else raid(u, n, p);
+        } else if (!ruled()) raid(u, n, p);                  // the general has squads for that
     }
 }

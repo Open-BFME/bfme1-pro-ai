@@ -3,9 +3,13 @@
 // thing. They wait at home until there are two of them and a guard, stop when the enemy in front is stronger than the
 // friends there, and go back as soon as he comes for them.
 enum { SIEGE_MOST = 12, SIEGE_GUARDS = 3, SIEGE_ESCORT = 7, SIEGE_STEP = 400, SIEGE_REACH = 420, SIEGE_TOO_NEAR = 160, SIEGE_ARMY = 3500 };
-enum { S_TARGET, S_X, S_Y, S_WX, S_WY, S_BACK, S_SAID, S_SHUT, S_REST, S_SEEN, S_NO_WAY };   // PlayerNote: target, its firing place, next waypoint, frame a retreat ends, last thing logged
+enum { S_TARGET, S_X, S_Y, S_WX, S_WY, S_BACK, S_SAID, S_SHUT, S_REST, S_SEEN, S_NO_WAY, S_HOME = 11, S_HP, S_DENTED, S_NO_USE };   // PlayerNote: target, its firing place, next waypoint, frame a retreat ends, last thing logged
 struct SiegeParty { Unit *engine[SIEGE_MOST], *guard[SIEGE_ESCORT]; int engines, guards; float x, y; };
 
+static int shoot_from_home();                                // and what they do when a crowd stands before our base
+static int can_open();
+static int house_known(int id, float *x, float *y);
+static int push_place(float *x, float *y);                   // general.cpp: where the general's army goes, with engines behind it
 static int siege_engine(const Unit *u) { return !named(u, "Wall") && (named(u, "Catapult") || named(u, "Trebuchet") || named(u, "Ballista")); }
 static int siege_pike(const Unit *u) { return u->kind & PIKE || named(u, "Easterling") || named(u, "Haradrim"); }
 static float siege_strength(float x, float y, float radius, int sides) {     // hit points of the troops there; riders count double, they are what engines die of
@@ -23,7 +27,7 @@ static int siege_worth(const Unit *b, int shut) {
     return b->hp < 1000 ? 80 : 50;
 }
 static int siege_enemy_base(float x, float y, float *bx, float *by) {        // the place a human ally wants attacked, or the enemy citadel nearest to here
-    if (attack_wished(bx, by)) return 1;
+    if (attack_wished(bx, by) || (ruled() && push_place(bx, by))) return 1;
     int friends = 1 << me(), found = 0;
     float least = 0, kx, ky;
     for (Unit *u = 0; (u = next(u, FRIEND, ARMY | BUILDING | WORKER)) != 0;) friends |= 1 << u->player;
@@ -76,8 +80,8 @@ static void siege_gather(SiegeParty *s, int winning) {
         else if (distance(u, bx, by) > 900 && bx != 0) move(u, bx, by);
     }
     // Three guards beside the engines, pikes before others, and in front of them up to four battalions of any sort on foot
-    int want = s->engines < 2 ? 0 : 2 + s->engines;
-    if (want > SIEGE_ESCORT) want = SIEGE_ESCORT;
+    int want = s->engines < 2 && !ruled() ? 0 : 2 + s->engines, most = ruled() ? SIEGE_GUARDS : SIEGE_ESCORT;     // a general's army covers the engines itself
+    if (want > most) want = most;
     while (s->guards < want) {
         Unit *best = 0;
         float cost = 0;
@@ -110,7 +114,11 @@ static void siege_walk(SiegeParty *s, float x, float y, float fx, float fy, int 
     float dx = fx - x, dy = fy - y, l = root(dx * dx + dy * dy);
     if (l < 1) { dx = 1; dy = 0; l = 1; }
     dx /= l; dy /= l;
-    for (int i = 0; i < s->guards; ++i) {
+    if (ruled()) for (int j = 0; j < s->guards; ++j) {       // his army is about: the guards stand together before the engines, for one order instead of three each
+        Unit *g = s->guard[j];
+        float gx = x + dx * 110, gy = y + dy * 110;
+        if (distance(g, gx, gy) > 170) attack_move(g, gx, gy); else if (!g->fighting) guard(g, gx, gy);
+    } else for (int i = 0; i < s->guards; ++i) {
         static const float SIDE[SIEGE_ESCORT] = {0, 90, -90, 60, -60, 150, -150}, AHEAD[SIEGE_ESCORT] = {100, 50, 50, 200, 200, 160, 160};
         float side = SIDE[i], ahead = AHEAD[i];
         Unit *g = s->guard[i];
@@ -139,6 +147,7 @@ static void siege() {
     SiegeParty s;
     PlayerNote *p = player_note();
     int i;
+    if (ruled() && shoot_from_home()) return;
     if (frame() < p->v[S_REST]) return;
     // The enemy is beaten when all the troops seen of him lately are a third of ours: then speed counts, and a pair goes without waiting for guards or the army
     float seen = siege_strength(0, 0, 1e6f, ENEMY), before = p->v[S_SEEN] * 0.995f;
@@ -146,12 +155,16 @@ static void siege() {
     int winning = frame() > 3000 && siege_strength(0, 0, 1e6f, OWN) > 3.0f * p->v[S_SEEN];
     float hx, hy, ex, ey;
     int wished = attack_wished(&ex, &ey);
+    if (ruled() && !wished && base_of(me(), &hx, &hy) && !push_place(&ex, &ey)) {      // alone they are lost on the way: at home, or where they are if soldiers are with them, they wait for a push
+        for (Unit *u = 0; (u = next(u, OWN, SIEGE)) != 0;) if (siege_engine(u) && !u->inside && distance(u, hx, hy) > 700 && men_near(u->x, u->y, 500, FRIEND, TROOPS) < 15 && claim(u, 3)) move(u, hx, hy);
+        return;
+    }
     siege_gather(&s, winning || wished);
     if (s.engines == 0) return;
     int home = base_of(me(), &hx, &hy), enemy = siege_enemy_base(s.x, s.y, &ex, &ey);
     if (frame() < p->v[S_BACK]) { siege_back(&s, (float)p->v[S_WX], (float)p->v[S_WY]); return; }
     float foes = siege_strength(s.x, s.y, 450, ENEMY), friends = siege_strength(s.x, s.y, 450, FRIEND);
-    if ((s.engines < 2 && !wished) || (!winning && s.guards == 0 && friends < 1500)) {     // they wait for each other and for a guard
+    if ((s.engines < 2 && !wished && !(ruled() && can_open())) || (!winning && s.guards == 0 && friends < 1500)) {     // they wait for each other and for a guard
         siege_say("waits", &s, 1, 0);
         for (i = 0; i < s.engines; ++i) {
             Unit *u = s.engine[i], *e = nearest(u->x, u->y, u->range, ENEMY, ARMY | BUILDING);
@@ -180,17 +193,21 @@ static void siege() {
     }
     // the target
     Unit *t = unit(p->v[S_TARGET]), *best = 0;
-    if (p->v[S_TARGET] && t == 0) { say("razed", s.engine[0], p->v[S_TARGET], s.engines); p->v[S_TARGET] = 0; }
+    float kx = 0, ky = 0;
+    int kept = t == 0 && ruled() && p->v[S_TARGET] && house_known(p->v[S_TARGET], &kx, &ky);     // out of sight is not razed
+    if (kept && (s.x - p->v[S_X]) * (s.x - p->v[S_X]) + (s.y - p->v[S_Y]) * (s.y - p->v[S_Y]) < 80 * 80) { p->v[S_NO_WAY] = p->v[S_TARGET]; kept = p->v[S_TARGET] = 0; }     // they stand where they wanted to shoot from and see nothing
+    if (p->v[S_TARGET] && t == 0 && !kept) { say("razed", s.engine[0], p->v[S_TARGET], s.engines); p->v[S_TARGET] = 0; }
     int shut = enemy;                                        // the citadel itself is no place to stand, so ask for the ground round it
     for (i = 0; i < 4 && shut; ++i) shut = !reachable(s.engine[0], ex + (i < 2 ? 170 - 340 * i : 0), ey + (i < 2 ? 0 : 850 - 340 * i));
     if (shut != p->v[S_SHUT]) { p->v[S_SHUT] = shut; say(shut ? "castle_shut" : "castle_open", s.engine[0], whole(distance(s.engine[0], ex, ey)), 0); }
     float most = -1e9f, px = 0, py = 0;
     for (Unit *b = 0; (b = next(b, ENEMY, BUILDING | SIEGE)) != 0;) {
         int worth = b->kind & SIEGE ? 120 : siege_worth(b, shut);
-        if (worth <= 0 || b->id == p->v[S_NO_WAY]) continue;
+        if (worth <= 0 || b->id == p->v[S_NO_WAY] || (p->v[S_NO_USE] && b->id == p->v[S_NO_USE])) continue;
         if (men_near(b->x, b->y, 90, FRIEND, TROOPS) > 4) worth -= 30;        // the shot would land among them
         float d = distance(b, s.x, s.y), walk = d > SIEGE_REACH ? d - SIEGE_REACH : 0;
         if (b->kind & SIEGE && walk > 100) continue;
+        if (ruled() && walk > (kept ? 0 : 150) && (kept || distance(b, ex, ey) > 1300)) continue;     // they serve the push and stay with a target they have begun with
         float score = worth - walk * 0.1f + (b == t ? 25 : 0);
         if (score > most) { most = score; best = b; }
     }
@@ -204,21 +221,24 @@ static void siege() {
         float d = distance(best, s.x, s.y);
         if (d < SIEGE_REACH - 10 && d > SIEGE_TOO_NEAR) { px = s.x; py = s.y; }
         else if (!siege_place(s.engine[0], s.x, s.y, best->x, best->y, best->id, &px, &py)) { p->v[S_NO_WAY] = best->id; return; }
-        p->v[S_TARGET] = best->id; p->v[S_X] = whole(px); p->v[S_Y] = whole(py); p->v[S_WX] = 0; say(best->name, s.engine[0], whole(distance(best, s.x, s.y)), s.engines * 10 + s.guards);
+        p->v[S_HP] = 0; p->v[S_TARGET] = best->id; p->v[S_X] = whole(px); p->v[S_Y] = whole(py); p->v[S_WX] = 0; say(best->name, s.engine[0], whole(distance(best, s.x, s.y)), s.engines * 10 + s.guards);
     }
     t = best;
-    if (t == 0) {                                            // nothing in sight: towards his base
+    if (t == 0 && !kept) {                                   // nothing in sight: towards his base
         if (!enemy) { for (i = 0; i < s.engines; ++i) release(s.engine[i]); p->v[S_REST] = frame() + 150; return; }   // the scripts search the map for the rest
         float dx = s.x - ex, dy = s.y - ey, l = root(dx * dx + dy * dy) + 1;
         if (l < 700) return;
         p->v[S_X] = whole(ex + dx / l * 650); p->v[S_Y] = whole(ey + dy / l * 650);
     }
-    float x = (float)p->v[S_X], y = (float)p->v[S_Y], fx = t ? t->x : ex, fy = t ? t->y : ey;
+    float x = (float)p->v[S_X], y = (float)p->v[S_Y], fx = t ? t->x : kept ? kx : ex, fy = t ? t->y : kept ? ky : ey;
     float dx = x - s.x, dy = y - s.y, left = root(dx * dx + dy * dy);
     if (t) {
-        int in_range = 0;
-        for (i = 0; i < s.engines; ++i) { float d = distance(s.engine[i], t); if (d < s.engine[i]->range + 25 && d > SIEGE_TOO_NEAR) ++in_range; }
+        int in_range = 0, slack = ruled() && p->v[S_SAID] == 2 ? 100 : 25;       // once they fire they do not walk again for a few steps: that costs three orders a second
+        for (i = 0; i < s.engines; ++i) { float d = distance(s.engine[i], t); if (d < s.engine[i]->range + slack && d > SIEGE_TOO_NEAR) ++in_range; }
         if (in_range) {                                      // once one can shoot, the last ones close up by themselves
+            enum { NO_DENT = 250 };                          // shots that fall short, or a house mended faster than they strike: another target (the last two are kept in mind)
+            if (ruled() && (best != unit(p->v[S_TARGET]) || whole(t->hp) < p->v[S_HP] - 50 || p->v[S_HP] == 0)) { p->v[S_HP] = whole(t->hp); p->v[S_DENTED] = frame(); }
+            if (ruled() && frame() - p->v[S_DENTED] > NO_DENT) { say("no_dent", s.engine[0], t->id, whole(t->hp)); p->v[S_NO_USE] = p->v[S_NO_WAY]; p->v[S_NO_WAY] = t->id; p->v[S_TARGET] = p->v[S_HP] = 0; return; }
             for (i = 0; i < s.engines; ++i) attack(s.engine[i], t);
             siege_say("fires", &s, 2, whole(t->hp));
             // the guards' places hang on the firing place, not on the engines, which still shuffle: fewer orders

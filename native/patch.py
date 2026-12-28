@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """patch.py LOTRBFME.EXE : writes lotrbfme-proai.exe beside your own lotrbfme.exe, which stays as it is.
-Needs Python 3 and nothing else. payload.bin holds only this project's code; every byte of the game comes from your file."""
-import sys,json,struct,zlib,hashlib,pathlib
+Needs Python 3 and the ini files that extract.py takes from your game. payload.bin holds only this project's code; every byte of the game comes from your file."""
+import sys,json,struct,zlib,hashlib,pathlib,importlib.util
 def sections(b):
     pe=struct.unpack_from('<I',b,0x3C)[0];n,opt=struct.unpack_from('<H',b,pe+6)[0],struct.unpack_from('<H',b,pe+20)[0];t=pe+24+opt
     return pe,t,[struct.unpack_from('<IIII',b,t+40*i+8) for i in range(n)]          # virtual size, address, raw size, raw offset
@@ -12,8 +12,14 @@ def offset(b,rva):
 def end_of_image(b):
     align=lambda v,a:(v+a-1)//a*a
     return align(max(va+vs for vs,va,_,_ in sections(b)[2]),0x1000)
-def apply(exe,payload):
-    """exe with the payload's section added and its hooks written. The payload was linked for exactly this image."""
+def table(ini=None):
+    """What the general must know of the player's own ini files (matchups.py); extract.py has put them into game/."""
+    ini=pathlib.Path(ini) if ini else pathlib.Path(__file__).resolve().parents[1]/'game/data/ini'
+    if not ini.is_dir():raise SystemExit(f'no game files in {ini}: run  python3 extract.py GAME_DIR  first')
+    spec=importlib.util.spec_from_file_location('proai_matchups',pathlib.Path(__file__).with_name('matchups.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+    return m.table(ini)
+def apply(exe,payload,numbers):
+    """exe with the payload's section added, its hooks written and the table of matchups filled in. The payload was linked for exactly this image."""
     head,_,body=payload.partition(b'\n');h=json.loads(head);code=zlib.decompress(body);b=bytearray(exe)
     if hashlib.sha256(exe).hexdigest()!=h['exe']:
         raise SystemExit(f"This is not the game's exe of Patch 2.22 that Pro AI was made for.\n  expected sha256 {h['exe']}\n  this file has   {hashlib.sha256(exe).hexdigest()}\nNothing was written.")
@@ -29,6 +35,8 @@ def apply(exe,payload):
         block=bytes.fromhex(q['shim'])+bytes(b[o:o+n]);block+=jump(0xE9,at+end+n,q['at']+n)
         code[q['code']:q['code']+len(block)]=block
         b[o:o+n]=jump(0xE9,q['at'],at+q['code']).ljust(n,b'\x90')
+    for t in h['tables']:                                      # one for each general in the payload
+        assert code[t:t+8]==b'NOTABLE\0' and numbers[:8]==b'MATCHUPS';code[t:t+len(numbers)]=numbers
     for rva,to in h['calls']:
         o=offset(b,rva);assert b[o]==0xE8;b[o:o+5]=jump(0xE8,rva,at+to)
     for rva,was,now in h['bytes']:
@@ -42,5 +50,5 @@ if __name__=='__main__':
     if not src.is_file():raise SystemExit(f'no such file: {src}')
     out=src.with_name('lotrbfme-proai.exe')
     if out.resolve()==src.resolve():raise SystemExit('give the original lotrbfme.exe, not the patched one')
-    new=apply(src.read_bytes(),(pathlib.Path(__file__).parent/'payload.bin').read_bytes())
+    new=apply(src.read_bytes(),(pathlib.Path(__file__).parent/'payload.bin').read_bytes(),table())
     out.write_bytes(new);print(f'wrote {out}\nStart the game with it: lotrbfme-proai.exe -mod <path of pro.All.big>')

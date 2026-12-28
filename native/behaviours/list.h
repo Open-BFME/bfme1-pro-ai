@@ -20,6 +20,8 @@
 #include "trolls.cpp"
 #include "home_guard.cpp"
 #include "plots.cpp"                                        // after army.cpp: uses its helpers
+#include "../general/general.cpp"                          // after army.cpp, plots.cpp and cavalry.cpp: uses their helpers
+#include "stone_throwers.cpp"                              // after general.cpp: goes with his army
 #include "claimers.cpp"
 #include "home_line.cpp"
 #include "half_built.cpp"
@@ -33,6 +35,7 @@ static const Behaviour LIST[] = {
     {"nazgul", nazgul, 80, 1},
     {"gandalf", gandalf, 75, 1},
     {"glorious_charge", glorious_charge, 75, 0},
+    {"stone_throwers", stone_throwers, 72, 1},
     {"leaders", leaders, 70, 1},
     {"drummers", drummers, 70, 1},
     {"cavalry", cavalry, 60, 1},
@@ -49,6 +52,7 @@ static const Behaviour LIST[] = {
     {"home_guard", home_guard, 42, 1},
     {"home_line", home_line, 41, 0},
     {"army", army, 40, 1},
+    {"general", general, 40, 1},
     {"claimers", claimers, 30, 1},
     {"counter_fire", counter_fire, 20, 0},
     {"watch", watch, 0, 0},

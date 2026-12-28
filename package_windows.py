@@ -28,6 +28,8 @@ def package(runtime, output):
         files = {name: python.read(name) for name in python.namelist() if name != 'python.exe'}
         for name in (*sources(), 'compatibility.py', 'launcher.py', 'windows_ui.py', 'LICENSE'):
             files[name] = (ROOT / name).read_bytes()
+        folders = sorted({str(p) for name in files for p in PureWindowsPath(name).parents} - {'.'})
+        (work / 'folders.h').write_text(''.join(f'L{json.dumps(chr(92) + name)},\n' for name in folders))
         with (work / 'files.h').open('w') as names, (work / 'setup.rc').open('a') as rc:
             for number, name in enumerate(sorted(files), 100):
                 (work / f'{number}.bin').write_bytes(files[name])

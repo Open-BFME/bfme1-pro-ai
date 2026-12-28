@@ -6,13 +6,58 @@ once a second. It sees what that player sees (fog of war, stealth) and has a bud
 
 ## Play with it
 
-You need Python 3, nothing else, and the exe of Patch 2.22:
+You need Python 3 and the game with Patch 2.22:
 
+    python3 extract.py /path/to/BFME1                        # its ini files, from which patch.py takes what units cost and do
     python3 native/patch.py /path/to/BFME1/lotrbfme.exe      # writes lotrbfme-proai.exe beside it
     lotrbfme-proai.exe -mod C:\path\to\pro.All.big
 
 Your own exe is never changed, and any other exe is refused. Everybody in a network game needs the same patched exe and
 the same mod. The patched exe also lets you place beacons with Ctrl+B in Solo Play > Skirmish.
+
+## The general
+
+A Hard AI of a faction that has a file in `factions/` is owned by the general (`general/`) from the first second. His scripts rest: two hooks
+let `ScriptEngine`'s script runner and `AIPlayer::update` return at once for him, so the mod stays as it is and nobody else can be affected.
+The general starts only when `features/fair.py` has taken EA's bonuses away (flag `nx_Fair`).
+
+**Whom he leaves to the scripts** is decided once, at the start of the match, in `left_to_the_scripts()` (`general.cpp`), and logged as `stays_out` with
+the reason: Isengard (`plays` is 0), and every player who has a human ally, because the general does not answer Ctrl+B yet. Observers do not count.
+
+| File | Decides |
+|---|---|
+| `general/memory.cpp` | what is known of the enemy: men with place and time of the last look, houses until bare ground is seen |
+| `general/economy.cpp` | what to buy, where to build, what to tear down. A strategy is a list of steps; the first that is not fulfilled is bought or saved for |
+| `general/mix.cpp` | the next battalion: the strategy's shares, bent by at most half towards what does well against the enemies seen, never below the faction's floors |
+| `general/goals.cpp` | where each squad goes: land, raids, the watch, pushes; where the next army waits; who leaves a fight; the gate |
+| `general/squads.cpp` | how a squad walks, forms up, fights, tears down and falls back; whether his castle is open |
+| `general/powers.cpp` | what to learn and where to cast, one rule for each kind of effect; nothing is called within 650 of a base |
+
+The behaviours below stay as specialists: they have a higher priority and take a battalion from its squad while they have something better for
+it. `stone_throwers` (Treebeard and the Ents, as engines) works for the general only. `army`, `plots` and `claimers` serve the scripts and are skipped for a player whom the general owns.
+
+**Squads.** Two armies, three raiders (one battalion of riders each, the first foot in pairs), three parties that take land, and the *watch*.
+
+- A **push** stays with its target until that is done or proves impossible (`achieved()`). It never asks on the way where it would be best now.
+- **A few enemies at home** are the watch's business: the nearest battalions worth 1.2 times as much. The armies come home only from 40% of our
+  army's worth upward (`call_out()`). An outer farm gets help only from whoever is at hand.
+- **The next army waits** at our most forward quiet farm, or at home while the enemy is much stronger (`choose_gathering()`).
+- **Each dear battalion leaves a losing fight on its own** (`leaves_fight()`), except in front of our own keep.
+- **A castle counts as open** only when there has been a way for ten seconds: his gate also opens for his own men (`watch_gates()`). A shut one
+  needs engines; the army fetches them, and they do not leave home without it.
+- **The command limit** is a budget: above 70% only the dearer battalions are trained, and room for two engines is kept in front of a castle.
+
+The thresholds stand together at the top of `general.h` and are meant to be tuned.
+
+**A new faction** is one file in `factions/` and a line in `general.cpp`: battalions with their roles, farms, powers by kind of effect, floors,
+and at least two strategies. A strategy may have floors of its own, and `draws` says how often a match opens with it, by the side of the enemy (`""`: never).
+A breed without a share (free orcs, drummers, engines) comes only from the plan's `TRAIN` steps, which then stay in
+force; `RETIRE` names a hall whose time is over; the role `R_APART` is for units a specialist leads, `R_BREACH` for those whose blows open a gate. `bench/test_general.cpp` checks that it is complete. The core names no faction, unit or map (`bench/test_general.py`).
+
+**Log:** with `BFME_LOG` every big decision is one line, `{"ev":"why","do":"pushes","because":"the best place: gold needed, ours","n":[x,y,...]}`.
+
+**The matchup table** (`general/sorts.h`) is empty in the repository. `matchups.py` works it out from the player's own ini files and `patch.py`
+puts it into the exe it writes; with other game files the exe, and with it the match code, differs.
 
 ## Write a behaviour
 
@@ -90,6 +135,8 @@ Environment variables, read at the start of a match (in a network game they must
 | `BFME_BRAIN=0` | no brain: the game is move for move the one without it |
 | `BFME_BRAIN=a,b` | only these behaviours, also ones that are off in the list |
 | `BFME_BRAINPLAYERS=13` | only for Player_1 and Player_3, to play a side with it against a side without |
+| `BFME_GENERALS=13` | only Player_1 and Player_3 may get a general; the others play as if there were none |
+| `BFME_PLAN=NAME` | the general starts with this strategy |
 | `BFME_LOG=FILE` | one line per order, claim and `say()`, and every 50 seconds the cost and the orders per player |
 
 `BFME_BRAIN=watch` writes every unit each player sees to the log. `BFME_BRAIN=drill` gives every sort of order in turn and
@@ -103,8 +150,10 @@ who are walking out of halls that are about to fall, again and again. Without th
 ## How it works
 
 `patch.py` appends one section with our code to the exe and changes: the entry of `ScriptEngine::update` (the brain runs
-there, once per logic frame, before the scripts), the entry of `AIUpdateInterface::aiDoCommand` (a script's order to a
+there, once per logic frame, before the scripts), the entries of the function that runs one script and of `AIPlayer::update` (both return
+at once for a player whom the general owns), the entry of `AIUpdateInterface::aiDoCommand` (a script's order to a
 claimed unit is dropped), the beginning and the end of `ScriptEngine::executeActions` (so that only a script's order is dropped: the game's own
 rules give orders under the same mark, a dying troll's last rage for one), three instructions behind the beacon key, and the five places of `fixes.cpp`. Orders are given to the battalion's object, as a
 player's click does; orders to single soldiers do not hold. State lives in the section, starts at zero with every match,
-and is not in saved games: after loading, the brain starts afresh.
+and is not in saved games: after loading, the brain starts afresh. The general finds in script counters, which are saved, that he owns a
+player, with which strategy and which houses have done their work; everything else he reads from the map.

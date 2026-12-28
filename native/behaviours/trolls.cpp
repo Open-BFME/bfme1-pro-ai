@@ -3,7 +3,8 @@
 // same battalion, step back to the drummer when they are being hurt, and come again. A troll that is badly hurt walks home, and
 // comes back once it has healed, or when it turns out that it does not heal (only trolls with a level do). The scripts gather
 // them and send them when four or five are ready; two or three who have waited long go along with the next foot soldiers.
-enum { T_STEP_UNTIL, T_HIT_FROM, T_WAITS, T_TARGET, T_SAID, T_GX, T_GY, T_BX, T_BY, T_READY, T_OUT_UNTIL };      // PlayerNote
+static int army_falls_back(float x, float y);                // goals.cpp
+enum { T_STEP_UNTIL, T_HIT_FROM, T_WAITS, T_TARGET, T_SAID, T_GX, T_GY, T_BX, T_BY, T_READY, T_OUT_UNTIL, T_LED };      // PlayerNote
 enum { N_HEALTH, N_CHECKED, N_HURT, N_RESTS };               // Note; N_HURT: 1 on its way home or healing, -1 it does not heal
 static void fist_goes(Unit **fist, int count, float x, float y) {              // together to one place, with a new order only when that has moved
     int *p = player_note()->v;
@@ -31,6 +32,7 @@ static void lead_fist(Unit **fist, int count, int hit, float hx, float hy) {
     if (frame() < p[T_STEP_UNTIL]) { fist_goes(fist, count, (float)p[T_BX], (float)p[T_BY]); return; }
     if (e == 0) {
         p[T_WAITS] = 0; p[T_TARGET] = 0;
+        if (ruled()) { for (i = 0; i < count; ++i) release(fist[i]); return; }
         if (foot.found >= 25) { gx = foot.x; gy = foot.y; }
         else if (count < 3 || men_near(hx, hy, 900, ENEMY, TROOPS | HERO) >= 22) { gx = hx; gy = hy; }
         else if (!enemy_base(&gx, &gy)) { for (i = 0; i < count; ++i) release(fist[i]); return; }
@@ -97,6 +99,7 @@ static void trolls() {
                 if (frame() - n->v[N_RESTS] > 300 && now < 400) { n->v[N_HURT] = -1; say("does_not_heal", t, now, 0); }
             }
         }
+        if (ruled() && n->v[N_HURT] != 1 && !away) { release(t); continue; }      // at home the general has them in his army
         if (n->v[N_HURT] == 1 || !away) {
             if (n->v[N_HURT] != 1 && begins(t->team, "AI Attack")) { release(t); continue; }   // on its way out with the others
             if (!claim(t, 3)) continue;
@@ -106,7 +109,7 @@ static void trolls() {
             else if (n->v[N_HURT] == 1 ? distance(t, cx, cy) > 200 : distance(t, cx, cy) > 200 && !t->fighting) move(t, cx, cy);
             continue;
         }
-        if (men_near(t->x, t->y, 400, OWN, TROLL) < 2 && men_near(t->x, t->y, 400, FRIEND, INFANTRY) < 12) {   // the last one leaves
+        if (!ruled() && men_near(t->x, t->y, 400, OWN, TROLL) < 2 && men_near(t->x, t->y, 400, FRIEND, INFANTRY) < 12) {   // the last one leaves
             if (claim(t, 5)) move(t, cx, cy);
             continue;
         }
@@ -119,6 +122,11 @@ static void trolls() {
         p[T_OUT_UNTIL] = frame() + 300; p[T_READY] = 0; say("go_along", 0, ready, push.found);
     }
     if (centre == 0 || counter("nx_PingGo") == 1) return;    // one or none stays with the army, and a beacon calls everybody
+    if (ruled()) {                                           // his army walks with them and falls back with them; here they are led while an enemy is near
+        Unit *e = nearest(centre->x, centre->y, p[T_LED] ? 620.0f : 500.0f, ENEMY, TROOPS | HERO | SIEGE);
+        p[T_LED] = frame() < p[T_STEP_UNTIL] || (e && reachable(centre, e->x, e->y));
+        if (!p[T_LED] || army_falls_back(centre->x, centre->y)) { for (t = 0; (t = next(t, OWN, TROLL)) != 0;) if (!named(t, "Drummer") && note(t)->v[N_HURT] != 1) release(t); return; }
+    }
     for (t = 0; (t = next(t, OWN, TROLL)) != 0;)
         if (count < MOST && !named(t, "Drummer") && note(t)->v[N_HURT] != 1 && distance(t, cx, cy) > 1000 && distance(t, centre) < 700 && claim(t, 2)) fist[count++] = t;
     if (count >= 2) lead_fist(fist, count, hit, hx, hy);

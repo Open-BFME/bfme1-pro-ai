@@ -35,7 +35,7 @@ def registered_game():
 
 def sources():
     yield from ('big.py', 'build.py', 'core.py', 'extract.py', 'mapedit.py',
-                'mapscript.py', 'pro-ai.txt', 'native/patch.py', 'native/payload.bin')
+                'mapscript.py', 'pro-ai.txt', 'native/patch.py', 'native/matchups.py', 'native/general/sorts.h', 'native/payload.bin')
     for line in (ROOT / 'pro-ai.txt').read_text('utf-8').splitlines():
         name = line.partition('#')[0].strip().partition(':')[0]
         if name:
@@ -58,14 +58,14 @@ def generate(game, work):
     # extract.py and build.py clean their own output folders; never run them in a checkout.
     for name in sources():
         dest = work / name
-        dest.parent.mkdir(exist_ok=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, dest)
-    exe = patch.apply((game / ORIGINAL).read_bytes(), PAYLOAD.read_bytes())
     script = "import sys; sys.path.insert(0,'.'); import extract, build; build.main(['pro','@pro-ai.txt'])"
     result = subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', '-c', script, str(game)],
                             cwd=work, capture_output=True, encoding='utf-8', timeout=180)
     if result.returncode:
         raise ValueError(f'Could not build Pro AI ({result.returncode}):\n{result.stderr[-1200:]}')
+    exe = patch.apply((game / ORIGINAL).read_bytes(), PAYLOAD.read_bytes(), patch.table(work / 'game/data/ini'))
     return exe, (work / 'build' / MOD).read_bytes()
 
 

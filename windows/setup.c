@@ -7,7 +7,9 @@
 static const WCHAR *names[] = {
 #include "files.h"
 };
-static const WCHAR *folders[] = {L"", L"\\features", L"\\native"};
+static const WCHAR *folders[] = {L"",         // parents first
+#include "folders.h"
+};
 static HANDLE locks[ARRAYSIZE(names)], dirs[ARRAYSIZE(folders)];
 static WCHAR root[MAX_PATH], path[MAX_PATH];
 static unsigned created, made;

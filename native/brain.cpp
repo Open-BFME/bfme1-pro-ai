@@ -22,8 +22,8 @@ typedef unsigned char *Ptr;
 #define VIRTUAL(ret, args, object, slot) (*(ret(__fastcall **) args)(PTR(object, 0) + (slot)))
 
 enum {
-    THINK_EVERY = 5, ORDERS_PER_MINUTE = 150, ORDER_BURST = 25, MINUTE = 300,
-    MAX_PLAYERS = 16, MAX_BEHAVIOURS = 32, MAX_UNITS = 3000, MAX_MEN = 12000, MAX_OWN = 1500, HASH = 1024
+    THINK_EVERY = 5, WITH_SCRIPTS = 25 /* frame from which on the behaviours beside the scripts think */, ORDERS_PER_MINUTE = 150, ORDER_BURST = 25, MINUTE = 300,
+    MAX_PLAYERS = MOST_PLAYERS, MAX_BEHAVIOURS = 32, MAX_UNITS = 3000, MAX_MEN = 12000, MAX_OWN = 1500, MAX_SITES = 512, HASH = 1024
 };
 enum { FROM_SCRIPT = 1 };                                    // CommandSourceType: orders the engine itself does not second-guess
 enum { AI_MOVE = 0, AI_ATTACK_OBJECT = 0x0B, AI_ATTACK_MOVE = 0x0F, AI_GUARD = 0x1E };   // AICommandParms::m_cmd
@@ -45,12 +45,17 @@ static Ptr s_men[MAX_MEN];
 static int s_next_man[MAX_MEN], s_unit_count, s_men_count, s_built;
 static Memory s_memory[MAX_OWN];
 static int s_bucket[HASH], s_memory_count, s_free;
+static struct { const char *name; float x, y; } s_sites[MAX_SITES];
+static int s_site_count;
 static PlayerNote s_player_notes[MAX_BEHAVIOURS][MAX_PLAYERS];
-static int s_tokens[MAX_PLAYERS], s_relation[MAX_PLAYERS][MAX_PLAYERS], s_orders[MAX_PLAYERS], s_refused[MAX_PLAYERS];
+static int s_ruled[MAX_PLAYERS];                            // the general owns this player: his scripts and his AIPlayer rest
+static int s_unpaid[MAX_PLAYERS];                           // the frame of a claim that the game charges for only in the next one
+static int s_tokens[MAX_PLAYERS], s_relation[MAX_PLAYERS][MAX_PLAYERS], s_orders[MAX_PLAYERS], s_refused[MAX_PLAYERS], s_refused_to[MAX_BEHAVIOURS + 1];
 static int s_unit_at[4 * HASH];                              // object id -> 1 + index in s_units, this frame
-static struct { int frame, player, behaviour, code, target; float x, y; } s_click;   // the last order that cost one
+enum { KINDS_OF_ORDER = 12 };
+static struct { int frame, player, behaviour, code, target; float x, y; } s_click[KINDS_OF_ORDER];   // the last order of each kind that cost one
 static Ptr s_player;
-static int s_me, s_frame, s_behaviour, s_mine, s_started, s_on, s_players, s_enabled[MAX_BEHAVIOURS], s_wake[MAX_PLAYERS], s_scripts;
+static int s_me, s_frame, s_behaviour, s_mine, s_started, s_on, s_players, s_enabled[MAX_BEHAVIOURS], s_wake[MAX_PLAYERS], s_general_on, s_scripts;
 static FILE *s_log;
 static unsigned s_cycles, s_cycles_most;
 
@@ -64,6 +69,16 @@ int whole(float v) { int i; __asm { fld v } __asm { fistp i } return i; }
 static unsigned cycles() { unsigned t; __asm { rdtsc } __asm { mov t, eax } return t; }
 static int contains(const char *s, const char *part) {
     for (; *s; ++s) { int i = 0; while (part[i] && s[i] == part[i]) ++i; if (!part[i]) return 1; }
+    return 0;
+}
+static int listed(const char *names, const char *name) {
+    while (*names) {
+        int i = 0;
+        while (name[i] && names[i] == name[i]) ++i;
+        if (name[i] == 0 && (names[i] == ',' || names[i] == 0)) return 1;
+        while (*names && *names != ',') ++names;
+        if (*names) ++names;
+    }
     return 0;
 }
 static int same_text(const char *a, const char *b) {         // ini names are not case sensitive
@@ -104,16 +119,20 @@ static int hard_ai(Ptr player) {
 enum {                                                       // KindOf bits
     K_STRUCTURE = 7, K_INFANTRY, K_CAVALRY, K_MONSTER, K_MACHINE, K_DOZER = 14, K_HARVESTER = 16, K_TRANSPORT = 21, K_PROJECTILE = 25, K_CASTLE_KEEP = 28, K_GARRISONABLE = 78,
     K_HERO = 89, K_BASE_FOUNDATION = 103, K_SIEGE_TOWER = 92, K_HORDE = 108, K_GARRISON = 117, K_BASE_SITE = 119, K_ARCHER = 132, K_PORTER = 142,
-    K_TROLL = 174, K_SUMMONED = 177
+    K_BUILD_FOR_FREE = 156, K_TROLL = 174, K_SUMMONED = 177
 };
-enum { S_DESTROYED = 0, S_AIRBORNE = 6, S_STEALTHED = 15, S_DETECTED = 17, S_USING_ABILITY = 24 };   // object status bits
+enum { S_DESTROYED = 0, S_UNDER_CONSTRUCTION = 2, S_UNSELECTABLE = 3, S_AIRBORNE = 6, S_STEALTHED = 15, S_DETECTED = 17, S_SOLD = 19, S_USING_ABILITY = 24 };   // object status bits
 
+static int free_plot(Ptr o) {
+    Ptr foundation = ENGINE(Ptr, (void *), 0x001BF630)(o);   // the interface of its FoundationAIUpdate, whose fourth function tells whether it has a building
+    return foundation && !VIRTUAL(unsigned char, (void *), foundation, 0xC)(foundation) ? PLOT : 0;
+}
 static int kind_of(Ptr o, const char *name) {
     Ptr k = final_template(o) + 0xC8;
     int kind;
     if (bit(k, K_PROJECTILE)) return 0;
     if (bit(k, K_BASE_SITE)) return FLAG;
-    if (bit(k, K_STRUCTURE)) return bit(k, K_BASE_FOUNDATION) ? 0 : contains(name, "Well") ? BUILDING | HEALER : BUILDING;
+    if (bit(k, K_STRUCTURE)) return bit(k, K_BASE_FOUNDATION) ? free_plot(o) : contains(name, "Well") ? BUILDING | HEALER : BUILDING;
     if (bit(k, K_HERO)) kind = HERO;
     else if ((bit(k, K_DOZER) && !contains(name, "Peasant")) || bit(k, K_HARVESTER) || bit(k, K_PORTER)) kind = WORKER;   // Rohan's peasants can build, but they are its infantry
     else if (bit(k, K_MONSTER)) kind = MONSTER;
@@ -201,9 +220,10 @@ static void take_stock() {
         if (u->men == 0) continue;                           // a battalion that is only just being made
         u->x /= u->men; u->y /= u->men; u->health /= u->men; u->full = u->men;
         Ptr man = s_men[u->first_man], ai = PTR(man, 0x204);
-        if (u->kind & (BUILDING | FLAG)) continue;
+        if (u->kind & BUILDING) u->range = ENGINE(float, (void *), 0x001BE160)(man);   // Object::getLargestWeaponRange: a tower or a keep shoots, a hall does not
+        if (u->kind & (BUILDING | FLAG | PLOT)) continue;
         u->kind |= kind_of(man, text(PTR(PTR(man, 4), 0x20))) & (INFANTRY | CAVALRY | MONSTER | ARCHER | PIKE | TROLL | SUMMONED | FLYER);
-        u->range = ENGINE(float, (void *), 0x001BE160)(man); // Object::getLargestWeaponRange
+        u->range = ENGINE(float, (void *), 0x001BE160)(man);
         if (ai) u->speed = 5 * ENGINE(float, (void *), 0x0026EC30)(ai);   // AIUpdateInterface::getCurLocomotorSpeed, per frame
         u->order = order_of(u);
         Ptr holder = PTR(u->object, 0x214);
@@ -274,6 +294,7 @@ int has_upgrade(const Unit *u, const char *upgrade) {
     // some upgrades sit on the battalion, some on its soldiers
     return ENGINE(unsigned char, (void *, void *, void *), 0x001C9F50)(u->object, 0, t) || ENGINE(unsigned char, (void *, void *, void *), 0x001C9F50)(s_men[u->first_man], 0, t);
 }
+int other_weapon(const Unit *u) { return *ENGINE(int *, (void *), 0x000209FA)(u->object) >> 24 & 1; }   // Object::getWeaponSetFlags, WEAPONSET_TOGGLE_1
 static Ptr man_nearest(const Unit *u, float x, float y) {
     Ptr best = 0;
     float least = 0;
@@ -352,6 +373,39 @@ int base_of(int player, float *x, float *y) {
     *x = base->x; *y = base->y;
     return 1;
 }
+static void survey() {                                       // where something can be built and where beasts live, also what nobody sees yet
+    for (Ptr o = PTR(TheGameLogic, 0xA8); o; o = PTR(o, 0x88)) {
+        Ptr k = final_template(o) + 0xC8;
+        const char *name = text(PTR(PTR(o, 4), 0x20));
+        if ((!bit(k, K_BASE_SITE) && !bit(k, K_BASE_FOUNDATION) && !contains(name, "Lair")) || bit(o + 0x90, S_DESTROYED)) continue;
+        if (s_site_count == MAX_SITES) fatal("site table full");
+        s_sites[s_site_count].name = name; s_sites[s_site_count].x = F(o, 0x38); s_sites[s_site_count].y = F(o, 0x3C);
+        if (s_log) c_fprintf(s_log, "{\"ev\":\"site\",\"i\":%d,\"name\":\"%s\",\"at\":[%.0f,%.0f]}\n", s_site_count, s_sites[s_site_count].name, (double)F(o, 0x38), (double)F(o, 0x3C));
+        ++s_site_count;
+    }
+}
+const char *site(int i, float *x, float *y) {
+    if (s_site_count == 0) survey();
+    if (i >= s_site_count) return 0;
+    *x = s_sites[i].x; *y = s_sites[i].y;
+    return s_sites[i].name;
+}
+const char *faction(int player) {
+    for (int i = 0; i < I(ThePlayerList, 0x10); ++i) {
+        Ptr p = player_at(i);
+        const char *side = text(PTR(p, 0x28));
+        if (index_of(p) == player) return contains(text(PTR(p, 0x1C)), "Player_") && !same_text(side, "Observer") ? side : "";
+    }
+    return "";
+}
+int human_ally() {                                           // a player without an AIPlayer. The standing teams (0x230) know who is with whom before anybody has a house or a man
+    for (int i = 0; i < I(ThePlayerList, 0x10); ++i) {
+        Ptr p = player_at(i);
+        if (p != s_player && *faction(index_of(p)) && !PTR(p, 0x220) && ENGINE(int, (void *, void *, void *), 0x000F0E00)(PTR(s_player, 0x230), 0, PTR(p, 0x230)) == 2) return 1;   // Team::getRelationship
+    }
+    return 0;
+}
+int random_is_shown() { Ptr settings = G(0x012ED5FC); return settings && !B(settings, 0x19); }   // MultiplayerSettings::m_showRandomPlayerTemplate: it shows the word Random instead
 int marker(const char *name, float *x, float *y) {
     for (Ptr o = PTR(TheGameLogic, 0xA8); o; o = PTR(o, 0x88)) {
         if (owner(o) != s_player || bit(o + 0x90, S_DESTROYED) || !same_text(text(PTR(PTR(o, 4), 0x20)), name)) continue;
@@ -396,6 +450,7 @@ PlayerNote *player_note() { return &s_player_notes[s_behaviour][s_me]; }
 
 // ---- Orders -----------------------------------------------------------------------------------------------------------------
 enum Code { O_MOVE, O_HOLD, O_ATTACK_MOVE, O_ATTACK, O_GUARD, O_STOP, O_FACE, O_ENTER, O_LEAVE, O_FORMATION, O_COMBINE, O_USE, CODES };
+typedef char ONE_CLICK_FOR_EACH_KIND[CODES == KINDS_OF_ORDER ? 1 : -1];
 static const char *CODE_NAMES[CODES] = {"move", "hold", "attack_move", "attack", "guard", "stop", "face", "enter", "leave", "formation", "combine", "use"};
 static const char *behaviour_name();
 static int priority_of(int behaviour);
@@ -405,6 +460,12 @@ void say(const char *what, const Unit *u, int a, int b) {
     c_fflush(0);                                             // the test runner writes to the same file
     c_fprintf(s_log, "{\"ev\":\"brain\",\"f\":%d,\"player\":%d,\"by\":\"%s\",\"do\":\"%s\",\"unit\":%d,\"name\":\"%s\",\"men\":%d,\"at\":[%.0f,%.0f],\"a\":%d,\"b\":%d}\n", s_frame, s_me,
               behaviour_name(), what, u ? u->id : 0, u ? u->name : "", u ? u->men : 0, u ? (double)u->x : 0.0, u ? (double)u->y : 0.0, a, b);
+    c_fflush(s_log);
+}
+void why(const char *what, const char *because, int a, int b, int c, int d) {
+    if (s_log == 0) return;
+    c_fflush(0);
+    c_fprintf(s_log, "{\"ev\":\"why\",\"f\":%d,\"player\":%d,\"do\":\"%s\",\"because\":\"%s\",\"n\":[%d,%d,%d,%d]}\n", s_frame, s_me, what, because, a, b, c, d);
     c_fflush(s_log);
 }
 void describe(const Unit *u) {
@@ -431,12 +492,21 @@ static void walk_quietly(Unit *u, Memory *m, int on) {
     if (u->kind & BATTALION) for (int i = u->first_man; i >= 0; i = s_next_man[i]) set_attitude(s_men[i], on ? 0 : PASSIVE, on ? PASSIVE : m->man_attitude);
 }
 enum { REFUSED = 0, UNDERWAY = 1, GO = 2 };
+int orders_left() { return s_tokens[s_me] / MINUTE; }
+static int click() {                                         // takes one of the player's orders
+    if (s_tokens[s_me] < MINUTE) { ++s_refused[s_me]; ++s_refused_to[s_behaviour + 1]; return 0; }
+    s_tokens[s_me] -= MINUTE; ++s_orders[s_me];
+    return 1;
+}
 static int may(Unit *u, int code, float x, float y, int target) {
     if (u->side != OWN) fatal("order to a unit of another player");
     if (ai_of(u) == 0) return REFUSED;
     Memory *m = remember(u->id);
     if (m->claim && m->claim != s_behaviour + 1) return REFUSED;
-    if (m->code == code && m->target == target && (m->x - x) * (m->x - x) + (m->y - y) * (m->y - y) < 40.0f * 40.0f) {
+    // Nobody clicks again because a far goal has moved a little: a general's men correct their course when they are nearer
+    float same = 40;
+    if (s_ruled[s_me] && code <= O_ATTACK_MOVE && u->order == (code == O_ATTACK_MOVE ? ATTACK_MOVING : MOVING) && distance(u, x, y) > 160) same = distance(u, x, y) * 0.25f;
+    if (m->code == code && m->target == target && (m->x - x) * (m->x - x) + (m->y - y) * (m->y - y) < same * same) {
         int age = s_frame - m->at, busy = 0;
         switch (code) {
         case O_MOVE: case O_HOLD: busy = u->order == MOVING || distance(u, x, y) < 60.0f; break;
@@ -450,13 +520,14 @@ static int may(Unit *u, int code, float x, float y, int target) {
         }
         if (busy || age < 15) return UNDERWAY;
     }
-    // The same order to several units in the same moment is one click with all of them selected
-    int together = s_click.frame == s_frame && s_click.player == s_me && s_click.behaviour == s_behaviour && s_click.code == code && s_click.target == target
-        && (s_click.x - x) * (s_click.x - x) + (s_click.y - y) * (s_click.y - y) < 200.0f * 200.0f;
+    // The same order to several units in the same moment is one click with all of them selected. For a general also when he gives some of
+    // the squad another order in between; everybody else keeps the count he always had, in the first place
+    int kind = s_ruled[s_me] ? code : 0;
+    int together = s_click[kind].frame == s_frame && s_click[kind].player == s_me && s_click[kind].behaviour == s_behaviour && s_click[kind].code == code && s_click[kind].target == target
+        && (s_click[kind].x - x) * (s_click[kind].x - x) + (s_click[kind].y - y) * (s_click[kind].y - y) < 200.0f * 200.0f;
     if (!together) {
-        if (s_tokens[s_me] < MINUTE) { ++s_refused[s_me]; return REFUSED; }
-        s_tokens[s_me] -= MINUTE; ++s_orders[s_me];
-        s_click.frame = s_frame; s_click.player = s_me; s_click.behaviour = s_behaviour; s_click.code = code; s_click.target = target; s_click.x = x; s_click.y = y;
+        if (!click()) return REFUSED;
+        s_click[kind].frame = s_frame; s_click[kind].player = s_me; s_click[kind].behaviour = s_behaviour; s_click[kind].code = code; s_click[kind].target = target; s_click[kind].x = x; s_click[kind].y = y;
     }
     m->code = code; m->target = target; m->x = x; m->y = y; m->at = s_frame;
     say(CODE_NAMES[code], u, target ? target : whole(x), target ? 0 : whole(y));
@@ -568,6 +639,218 @@ int use_at(Unit *u, const char *button, float x, float y) {
     return r != REFUSED;
 }
 
+// ---- Buying
+enum { FOUNDATION_CONSTRUCT = 1, UNIT_BUILD = 3, PLAYER_UPGRADE = 5, OBJECT_UPGRADE, CASTLE_UPGRADE, SELL = 21, CASTLE_UNPACK = 32, REVIVE = 44, CASTLE_UNPACK_EXPLICIT_OBJECT = 48, BUTTONS = 20, LONGEST_QUEUE = 20 };
+struct Goods { Ptr button, thing, upgrade; int type, fallen; const char *name; };   // fallen: a hero's place among the player's dead ones, or -1
+static Ptr heroes_of_player() { return s_player + 0x684; }
+// The engine looks through all of its some hundred sets, name by name, for each question: ask once a seller, not once a button
+static Ptr buttons_of(const Unit *u) { return ENGINE(Ptr, (void *, void *, Ptr), 0x004A0340)(G(0x012F33F8), 0, ENGINE(Ptr, (void *), 0x001C39A0)(u->object)); }   // ControlBar::findCommandSet(Object::getCommandSetString)
+static int goods(const Unit *u, Ptr set, int slot, Goods *g) {      // what the button in this slot sells
+    Goods other;
+    g->button = set ? ENGINE(Ptr, (void *, void *, int), 0x0049C590)(set, 0, slot) : 0;
+    g->type = g->button ? I(g->button, 0x10) : 0;
+    g->thing = g->button ? ENGINE(Ptr, (void *), 0x0049B2A0)(g->button) : 0;   // CommandButton::getThingTemplate
+    g->upgrade = 0; g->fallen = -1; g->name = 0;
+    switch (g->type) {
+    case PLAYER_UPGRADE: case OBJECT_UPGRADE: case CASTLE_UPGRADE:
+        g->upgrade = PTR(g->button, 0x20);
+        if (g->upgrade) g->name = text(PTR(g->upgrade, 8));
+        break;
+    case CASTLE_UNPACK: g->name = text(PTR(g->button, 0xC)); break;
+    case REVIVE:                                             // the n-th of these buttons is for the n-th fallen hero
+        for (g->fallen = 0; slot--;) if (goods(u, set, slot, &other), other.type == REVIVE) { g->fallen = other.fallen + 1; break; }
+        g->thing = ENGINE(Ptr, (void *, void *, int), 0x000F9670)(heroes_of_player(), 0, g->fallen);
+    case FOUNDATION_CONSTRUCT: case UNIT_BUILD: case CASTLE_UNPACK_EXPLICIT_OBJECT:   // workers have building buttons too, which no human sees
+        if (g->thing && (g->type != FOUNDATION_CONSTRUCT || u->kind & PLOT)) g->name = text(PTR(g->thing, 0x20));
+    }
+    return g->name != 0;
+}
+int finished(const Unit *u) { return !bit(u->object + 0x90, S_UNDER_CONSTRUCTION) && !bit(u->object + 0x90, S_SOLD); }
+static Ptr production(const Unit *u) { return ENGINE(Ptr, (void *), 0x001BF570)(u->object); }   // its ProductionUpdateInterface
+static int button_state(const Unit *u, const Goods *g) {
+    if (u->side != OWN) fatal("buying with a unit of another player");
+    if (!finished(u) || bit(u->object + 0x90, S_UNSELECTABLE) || s_unpaid[s_me] == s_frame) return NOT_NOW;
+    // ControlBar::getCommandAvailability, which greys out a human's buttons, asks about the player at this machine. For
+    // the length of the call that is the player the brain plays for, so the answer is the same on every machine.
+    Ptr local = PTR(ThePlayerList, 0xC);
+    int fallen = I(g->button, 0xA0);                         // the control bar puts a number there when it draws a hero's button
+    float ready;
+    PTR(ThePlayerList, 0xC) = s_player; I(g->button, 0xA0) = g->fallen;
+    int state = ENGINE(int, (void *, void *, Ptr, void *, Ptr, float *, int), 0x004A4240)(G(0x012F33F8), 0, g->button, 0, u->object, &ready, 0);
+    PTR(ThePlayerList, 0xC) = local; I(g->button, 0xA0) = fallen;
+    if (state == 2) return FOR_SALE;                         // COMMAND_ACTIVE, what a flag answers that may be unpacked: enabled as well
+    Ptr works = production(u);
+    return state == NO_MONEY && works && I(works, 0x14) == LONGEST_QUEUE ? NOT_NOW : state;   // it calls a queue of 20 too dear
+}
+static int find_goods(const Unit *u, const char *what, Goods *found) {
+    Goods g;
+    Ptr set = buttons_of(u);
+    int state = NOT_SOLD_HERE;
+    for (int slot = 0; slot < BUTTONS && state != FOR_SALE; ++slot) {   // a hero has two buttons, to hire him and to bring him back
+        if (!goods(u, set, slot, &g) || !same_text(g.name, what)) continue;
+        int s = button_state(u, &g);
+        if (state == NOT_SOLD_HERE || s == FOR_SALE) { *found = g; state = s; }
+    }
+    if (state != NOT_SOLD_HERE) return state;
+    Name name(what);                                         // a mistyped name would never be for sale anywhere
+    if (!ENGINE(Ptr, (void *, void *, void *), 0x00137E80)(G(0x012EF1D8), 0, &name) && !ENGINE(Ptr, (void *, void *, void *), 0x0010B0E0)(G(0x012EF188), 0, &name)
+        && !ENGINE(Ptr, (void *, void *, void *), 0x004A0310)(G(0x012F33F8), 0, &name)) fatal(what);
+    return state;
+}
+int money() { return I(s_player, 0x4C); }
+int command_points() { return I(s_player, 0x38); }
+int command_point_limit() { return I(s_player, 0x34); }
+const char *offer(const Unit *u, int i) {
+    Goods g;
+    Ptr set = buttons_of(u);
+    for (int slot = 0; slot < BUTTONS; ++slot) if (goods(u, set, slot, &g) && i-- == 0) return g.name;
+    return 0;
+}
+int sale(const Unit *u, const char *what) { Goods g; return find_goods(u, what, &g); }
+int price(const Unit *u, const char *what) {
+    Goods g;
+    if (find_goods(u, what, &g) == NOT_SOLD_HERE) return 0;
+    if (g.upgrade) return ENGINE(int, (void *, void *, void *, void *), 0x0010A850)(g.upgrade, 0, s_player, g.thing);   // UpgradeTemplate::calcCostToBuild
+    if (g.type == UNIT_BUILD && bit(g.thing + 0xC8, K_BUILD_FOR_FREE)) return 0;   // Mordor's orcs, whatever their BuildCost says
+    if (g.fallen >= 0) return ENGINE(int, (void *, void *, int), 0x000F9570)(heroes_of_player(), 0, g.fallen);
+    if (g.type != CASTLE_UNPACK) return ENGINE(int, (void *, void *, void *, int), 0x0013E390)(g.thing, 0, s_player, -1);   // ThingTemplate::calcCostToBuild
+    int key = ENGINE(int, (void *, void *, const char *), 0x0008FFC0)(G(0x012ED600), 0, "CastleBehavior");
+    return ENGINE(int, (void *, void *, void *), 0x0036F750)(ENGINE(Ptr, (void *, void *, int), 0x001BEE60)(u->object, 0, key), 0, s_player);   // CastleBehavior::getUnpackCost
+}
+int list_price(const Unit *u) { return ENGINE(int, (void *, void *, void *, int), 0x0013E390)(PTR(u->object, 4), 0, s_player, -1); }   // ThingTemplate::calcCostToBuild, as in price()
+int buy(Unit *u, const char *what) {
+    Goods g;
+    if (find_goods(u, what, &g) != FOR_SALE || !visible(u->x, u->y) || !click()) return 0;
+    Ptr o = u->object, works = production(u), special = 0;
+    int before = money(), done = 1;
+    switch (g.type) {                                        // what GameLogic::logicMessageDispatcher does with the click
+    case FOUNDATION_CONSTRUCT: {                             // BuildAssistant::buildObjectNow does not look whether the plot is free: getCommandAvailability has
+        float at[3] = {F(o, 0x38), F(o, 0x3C), F(o, 0x40)}, angle = ENGINE(float, (void *), 0x008D68A0)(o + 8);
+        done = VIRTUAL(Ptr, (void *, void *, void *, void *, const float *, float, void *), G(0x012ED83C), 0x24)(G(0x012ED83C), 0, o, g.thing, at, angle, s_player) != 0;
+        u->kind = 0;
+        break;
+    }
+    case UNIT_BUILD: case REVIVE:
+        for (Ptr name = PTR(g.button, 0x28); name != PTR(g.button, 0x2C); name += 4) special = ENGINE(Ptr, (void *, void *, void *), 0x0010B0E0)(G(0x012EF188), 0, name);   // BuildUpgrades: what a porter carries
+        done = VIRTUAL(unsigned char, (void *, void *, void *, int, int, int, int), works, 0x1C)(works, 0, g.fallen < 0 ? g.thing : 0, g.fallen, VIRTUAL(int, (void *), works, 8)(works), special ? I(special, 0x20) : -1, 0);
+        break;
+    case PLAYER_UPGRADE: case OBJECT_UPGRADE: case CASTLE_UPGRADE: done = VIRTUAL(unsigned char, (void *, void *, void *, void *), works, 0xC)(works, 0, g.upgrade, g.thing); break;
+    default:                                                 // a flag of ours. Object::doCommandButton; the money goes in the next frame, so until then nothing else may be bought with it
+        ENGINE(void, (void *, void *, void *, int, int), 0x001D1020)(o, 0, g.button, FROM_SCRIPT, 0);
+        s_unpaid[s_me] = s_frame;
+    }
+    say(done ? g.name : "the_game_refused", u, before - money(), money());
+    return done;
+}
+int sell(Unit *u) {
+    Goods g;
+    Ptr set = buttons_of(u);
+    for (int slot = 0; slot < BUTTONS; ++slot) {
+        goods(u, set, slot, &g);
+        if (g.type != SELL) continue;
+        if (button_state(u, &g) != FOR_SALE || !click()) return 0;
+        VIRTUAL(void, (void *, void *, void *), G(0x012ED83C), 0x48)(G(0x012ED83C), 0, u->object);   // BuildAssistant::sellObject
+        say("sell", u, money(), 0);
+        return !finished(u);
+    }
+    return 0;
+}
+int rally(Unit *u, float x, float y) {
+    if (u->side != OWN) fatal("order to a unit of another player");
+    if (!finished(u) || !click()) return 0;
+    float at[3] = {x, y, F(u->object, 0x40)};
+    say("rally", u, whole(x), whole(y));
+    return ((unsigned char(__cdecl *)(void *, const float *, int, int))(0x00400000 + 0x00396D40))(u->object, at, 1, 0);   // doSetRallyPoint
+}
+int press(Unit *u, const char *button) {
+    Goods g;
+    g.button = button_named(button); g.fallen = -1; g.name = button;
+    if (u->side != OWN || !ENGINE(unsigned char, (void *, void *, void *), 0x001C4A30)(u->object, 0, g.button) || button_state(u, &g) != FOR_SALE || !click()) return 0;
+    int before = money();
+    ENGINE(void, (void *, void *, void *, int, int), 0x001D1020)(u->object, 0, g.button, FROM_SCRIPT, 0);
+    s_unpaid[s_me] = s_frame;
+    say(button, u, before, 0);
+    return 1;
+}
+int set_gate(Unit *u, int open) {                            // what the script actions GATE_OPEN and GATE_CLOSE do (doGateOpen, doGateClose)
+    int key = ENGINE(int, (void *, void *, const char *), 0x0008FFC0)(G(0x012ED600), 0, "GateOpenAndCloseBehavior");
+    Ptr module = ENGINE(Ptr, (void *, void *, int), 0x001BEE60)(u->object, 0, key), gate = module ? module - 4 : 0;
+    if (u->side != OWN || gate == 0 || !VIRTUAL(unsigned char, (void *), gate, 0x18)(gate) == !open || !VIRTUAL(unsigned char, (void *), gate, 0x28)(gate) || !click()) return 0;
+    if (open) VIRTUAL(void, (void *), gate, 0x1C)(gate); else VIRTUAL(void, (void *), gate, 0x20)(gate);
+    say(open ? "gate_opens" : "gate_shuts", u, 0, 0);
+    return 1;
+}
+// A fallen keep leaves its ruin, with the button that puts it up again for money. The button's own check is asked about the ruin.
+int rebuild_keep() {
+    for (Ptr o = PTR(TheGameLogic, 0xA8); o; o = PTR(o, 0x88)) {
+        const char *name = text(PTR(PTR(o, 4), 0x20));
+        if (owner(o) != s_player || !bit(final_template(o) + 0xC8, K_CASTLE_KEEP) || (!contains(name, "CastleBaseKeep") && !contains(name, "CampKeep"))) continue;
+        Unit ruin;
+        for (int i = 0; i < sizeof(Unit) / 4; ++i) ((int *)&ruin)[i] = 0;
+        ruin.object = o; ruin.side = OWN; ruin.kind = BUILDING; ruin.name = name; ruin.id = I(o, 0x74);
+        Goods g;
+        g.button = button_named("Command_StartCitadelSelfRepair"); g.fallen = -1; g.name = name;
+        int before = money(), state = button_state(&ruin, &g);
+        if (state == FOR_SALE && click()) ENGINE(void, (void *, void *, void *, int, int), 0x001D1020)(o, 0, g.button, FROM_SCRIPT, 0);
+        say("rebuild_keep", &ruin, state, before);
+        return state;
+    }
+    return NOT_SOLD_HERE;
+}
+static Ptr production_entry(const Unit *u, int i) {
+    Ptr works = production(u), entry = works ? PTR(works, 8) : 0;
+    while (entry && i--) entry = PTR(entry, 0x3C);
+    return entry;
+}
+const char *making(const Unit *u, int i) {
+    Ptr entry = production_entry(u, i);
+    return entry == 0 ? 0 : I(entry, 4) == 2 ? text(PTR(PTR(entry, 0xC), 8)) : text(PTR(PTR(entry, 8), 0x20));   // type 2: an upgrade
+}
+float progress(const Unit *u) { Ptr entry = production_entry(u, 0); return entry == 0 ? 0 : F(entry, 0x14) < 100 ? F(entry, 0x14) / 100 : 1; }
+
+// ---- Powers
+static Ptr power_named(const char *name) {
+    Ptr string = 0;                                          // passed by value: the callee frees it
+    ENGINE(void, (void *, void *, const char *), 0x00061BF0)(&string, 0, name);
+    Ptr p = ENGINE(Ptr, (void *, void *, Ptr), 0x000BA930)(G(0x012ED80C), 0, string);   // SpecialPowerStore::findSpecialPowerTemplate
+    if (p == 0) fatal(name);
+    return p;
+}
+static Ptr spell_book() {                                    // an object of the player's holds his powers
+    for (Ptr o = PTR(TheGameLogic, 0xA8); o; o = PTR(o, 0x88)) if (owner(o) == s_player && !bit(o + 0x90, S_DESTROYED) && contains(text(PTR(PTR(o, 4), 0x20)), "SpellBook")) return o;
+    fatal("the player has no spell book");
+    return 0;
+}
+static Ptr power_module(Ptr book, Ptr p) {
+    if (!ENGINE(unsigned char, (void *, void *, Ptr, Ptr), 0x000EB710)(G(0x012ED80C), 0, book, p)) return 0;   // SpecialPowerStore::canUseSpecialPower: does he have the science?
+    return ENGINE(Ptr, (void *, void *, void *), 0x001BF410)(book, 0, p);   // getSpecialPowerModule
+}
+int power(const char *name) {
+    Ptr module = power_module(spell_book(), power_named(name));
+    return module == 0 ? LOCKED : VIRTUAL(unsigned char, (void *), module, 4)(module) ? READY : RECHARGING;
+}
+int cast(const char *name, float x, float y, int in_fog) {
+    Ptr book = spell_book(), p = power_named(name), module = power_module(book, p);
+    float at[3] = {x, y, VIRTUAL(float, (void *, void *, float, float, float *), G(0x012EF4CC), 0x18)(G(0x012EF4CC), 0, x, y, 0)};   // TerrainLogic::getGroundHeight
+    if (module == 0 || !VIRTUAL(unsigned char, (void *), module, 4)(module) || (!in_fog && !visible(x, y))) return 0;
+    // ActionManager::canDoSpecialPowerAtLocation, which turns a human's cursor red
+    if (!ENGINE(unsigned char, (void *, void *, Ptr, const float *, int, Ptr, Ptr, int, int), 0x000C6930)(G(0x012ED700), 0, book, at, 0, p, 0, 0, 1) || !click()) return 0;
+    VIRTUAL(void, (void *, void *, const float *, int), module, 0x34)(module, 0, at, 0x40000);   // doSpecialPowerAtLocation
+    say(name, 0, whole(x), whole(y));
+    return 1;
+}
+int power_points() { return I(s_player, 0x264); }
+int learn(const char *science) {
+    Name name(science);
+    int s = ENGINE(int, (void *, void *, void *), 0x000E7460)(G(0x012ED7AC), 0, &name), before = power_points();   // ScienceStore::getScienceFromInternalName
+    if (s == -1) fatal(science);
+    if (ENGINE(unsigned char, (void *, void *, int), 0x000CE340)(s_player, 0, s)) return 1;   // hasScience
+    if (!ENGINE(unsigned char, (void *, void *, int), 0x000CFDF0)(s_player, 0, s) || !click()) return 0;   // isCapableOfPurchasingScience
+    int done = ENGINE(unsigned char, (void *, void *, int), 0x000D55B0)(s_player, 0, s);   // attemptToPurchaseScience
+    say(science, 0, before, power_points());
+    return done;
+}
+
 // ---- Scripts -----------------------------------------------------------------------------------------------------------------
 static void end_claim(Unit *u, Memory *m) {
     ScriptOrder h = m->held;
@@ -617,6 +900,19 @@ void set_counter(const char *name, int value) { *counter_cell(name) = value; }
 int flag(const char *name) { return *flag_cell(name); }
 void set_flag(const char *name, int value) { *flag_cell(name) = value != 0; }
 
+const char *test_setting(const char *variable) { return c_getenv(variable); }
+int map_seed() { return ((unsigned(__cdecl *)())(0x00400000 + 0x00096A60))() >> 8 & 0xFFFF; }   // GetGameLogicRandomSeedCRC reads the state of the logic's random numbers and changes nothing
+static int number_of(Ptr player) { const char *n = text(PTR(player, 0x1C)); while (*n) ++n; return n[-1]; }      // the 3 of "Player_3", as a character
+int may_rule() {                                             // BFME_GENERALS=13: only Player_1 and Player_3 get a general, the others play as if there were none
+    const char *who = c_getenv("BFME_GENERALS");
+    if (who == 0) return 1;
+    while (*who) if (*who++ == number_of(s_player)) return 1;
+    return 0;
+}
+int honest() { return flag("nx_Fair"); }                    // set by features/fair.py once this player has given back EA's bonuses for Hard
+void rule() { s_ruled[s_me] = 1; }
+int ruled() { return s_ruled[s_me]; }
+
 // ---- The behaviours, and the frame -------------------------------------------------------------------------------------
 #include "behaviours/list.h"
 enum { BEHAVIOURS = sizeof(LIST) / sizeof(LIST[0]) };
@@ -626,16 +922,6 @@ static int priority_of(int behaviour) { return LIST[behaviour].priority; }
 
 // BFME_BRAIN unset: every behaviour that is on in the list. BFME_BRAIN=0: none, and the game is the one without this
 // code. BFME_BRAIN=a,b: just these. BFME_BRAINPLAYERS=13: only for Player_1 and Player_3. BFME_LOG: a file for the log.
-static int listed(const char *names, const char *name) {
-    while (*names) {
-        int i = 0;
-        while (name[i] && names[i] == name[i]) ++i;
-        if (name[i] == 0 && (names[i] == ',' || names[i] == 0)) return 1;
-        while (*names && *names != ',') ++names;
-        if (*names) ++names;
-    }
-    return 0;
-}
 static void configure() {
     const char *names = c_getenv("BFME_BRAIN"), *who = c_getenv("BFME_BRAINPLAYERS"), *log = c_getenv("BFME_LOG");
     int i, found = 0, wanted = 0;
@@ -646,6 +932,7 @@ static void configure() {
         if (i && LIST[i].priority > LIST[i - 1].priority) fatal("behaviours/list.h must run from high to low priority");
         s_enabled[i] = names ? listed(names, LIST[i].name) : LIST[i].on;
         found += s_enabled[i]; s_on |= s_enabled[i];
+        if (LIST[i].think == general) s_general_on = s_enabled[i];
     }
     if (names && names[0] == '0' && names[1] == 0) return;
     if (names) { wanted = 1; for (i = 0; names[i]; ++i) if (names[i] == ',') ++wanted; if (found != wanted) fatal("BFME_BRAIN names a behaviour that does not exist"); }
@@ -655,17 +942,12 @@ static void configure() {
 static void reset(int now) {
     int i, j;
     configure();
-    s_memory_count = s_free = 0; s_click.frame = -1; s_built = -1; s_cycles = s_cycles_most = 0;
+    s_memory_count = s_free = s_site_count = 0; forget_generals(); for (i = 0; i < KINDS_OF_ORDER; ++i) s_click[i].frame = -1; s_built = -1; s_cycles = s_cycles_most = 0;
     for (i = 0; i < HASH; ++i) s_bucket[i] = 0;
     for (i = 0; i < sizeof(s_player_notes) / 4; ++i) ((int *)s_player_notes)[i] = 0;
-    for (i = 0; i < MAX_PLAYERS; ++i) { s_wake[i] = now > 1; s_tokens[i] = ORDER_BURST * MINUTE; s_orders[i] = s_refused[i] = 0; for (j = 0; j < MAX_PLAYERS; ++j) s_relation[i][j] = -1; }
+    for (i = 0; i < MAX_PLAYERS; ++i) { s_wake[i] = now > 1; s_ruled[i] = 0; s_unpaid[i] = -1; s_tokens[i] = ORDER_BURST * MINUTE; s_orders[i] = s_refused[i] = 0; for (j = 0; j < MAX_PLAYERS; ++j) s_relation[i][j] = -1; }
 }
-static int chosen(Ptr player) {
-    const char *n = text(PTR(player, 0x1C));
-    if (s_players == -1) return 1;
-    while (*n) ++n;
-    return s_players >> (n[-1] - '0') & 1;                   // "Player_3"
-}
+static int chosen(Ptr player) { return s_players == -1 || s_players >> (number_of(player) - '0') & 1; }
 static void think(Ptr player) {
     s_player = player; s_me = index_of(player);
     look_around();
@@ -686,7 +968,12 @@ static void think(Ptr player) {
         if (m->claim && m->passive && I(ai_of(u), 0x1F8) != PASSIVE) { m->passive = 0; walk_quietly(u, m, 1); }
         u->claimed = m->claim;
     }
-    for (int b = 0; b < BEHAVIOURS; ++b) if (s_enabled[b]) { s_behaviour = b; LIST[b].think(); }
+    for (int b = 0; b < BEHAVIOURS; ++b) {
+        void (*think_)() = LIST[b].think;
+        if (!s_enabled[b] || (s_frame < WITH_SCRIPTS && think_ != general)) continue;
+        if (s_ruled[s_me] && (think_ == army || think_ == plots || think_ == claimers)) continue;   // they serve the scripts' teams and places; the general sends his own men
+        s_behaviour = b; LIST[b].think();
+    }
     s_behaviour = -1;
 }
 static void report() {
@@ -696,7 +983,9 @@ static void report() {
     for (int i = 0; i < MAX_PLAYERS; ++i) c_fprintf(s_log, "%s%d", i ? "," : "", s_orders[i]);
     c_fprintf(s_log, "],\"refused\":[");
     for (int j = 0; j < MAX_PLAYERS; ++j) c_fprintf(s_log, "%s%d", j ? "," : "", s_refused[j]);
-    c_fprintf(s_log, "]}\n");
+    c_fprintf(s_log, "],\"refused_to\":{");
+    for (int k = 0, some = 0; k <= MAX_BEHAVIOURS; ++k) if (s_refused_to[k]) { c_fprintf(s_log, "%s\"%s\":%d", some++ ? "," : "", k ? LIST[k - 1].name : "brain", s_refused_to[k]); s_refused_to[k] = 0; }
+    c_fprintf(s_log, "}}\n");
     c_fflush(s_log);
     s_cycles = s_cycles_most = 0;
 }
@@ -714,7 +1003,7 @@ extern "C" __declspec(dllexport) void __cdecl brain_frame(void *) {
         Ptr player = player_at(i);
         int p = index_of(player);
         if (s_tokens[p] < ORDER_BURST * MINUTE) s_tokens[p] += ORDERS_PER_MINUTE;
-        if ((now + p) % THINK_EVERY || now < 25 || !hard_ai(player) || !chosen(player)) continue;
+        if ((now + p) % THINK_EVERY || now < (s_general_on ? 2 : WITH_SCRIPTS) || !hard_ai(player) || !chosen(player)) continue;
         if (s_built != now) { take_stock(); forget_the_dead(); }
         think(player);
     }
@@ -738,3 +1027,13 @@ extern "C" __declspec(dllexport) int __cdecl brain_command(void *command_interfa
 }
 // Ctrl+B and its delete key ask whether this is a network game (mode 1 or 5). In a skirmish (2) beacons work as well.
 extern "C" __declspec(dllexport) int __fastcall beacons_allowed(void *logic) { int mode = I(logic, 0x10C); return mode == 1 || mode == 2 || mode == 5; }
+// ScriptEngine's one function that runs a script, and AIPlayer::update, which trains the teams of the scripts: for a player whom the
+// general owns neither does anything. Everybody else's scripts and data are the released ones.
+extern "C" __declspec(dllexport) int __cdecl brain_script(void *engine, void *) {
+    Ptr player = PTR(engine, 0x170AC);                       // ScriptEngine::m_currentPlayer
+    return s_on && player && s_ruled[index_of(player)];
+}
+extern "C" __declspec(dllexport) int __cdecl brain_teams(void *ai) {
+    Ptr player = PTR(ai, 0xC);                               // AIPlayer::m_player
+    return s_on && player && s_ruled[index_of(player)];
+}

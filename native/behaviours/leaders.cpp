@@ -73,8 +73,9 @@ static void take_place(Unit *h, const LedGroup &g, float back, float side) {
     x += g.ahead_x; y += g.ahead_y;
     Note *n = note(h);                                       // no new order for a small change while he is still on his way
     float gx = packed_x(n->v[2]), gy = packed_y(n->v[2]), change = root((gx - x) * (gx - x) + (gy - y) * (gy - y));
-    if (h->order != MOVING && d < (e ? 60.0f : 160.0f)) { x = h->x; y = h->y; }    // with no enemy near he does not follow every step
+    if (h->order != MOVING && d < (!e ? 160.0f : ruled() ? 110.0f : 60.0f)) { x = h->x; y = h->y; }    // with no enemy near he does not follow every step
     else if (d < 60 && g.ahead_x * g.ahead_x + g.ahead_y * g.ahead_y < 60 * 60) { x = h->x; y = h->y; }
+    else if (ruled() && h->order != MOVING && change < 160 && distance(h, gx, gy) < 160) { x = h->x; y = h->y; }     // the middle of a fight moves about; he need not dance
     else if (h->order == MOVING && change < 120 && distance(h, gx, gy) > 60) { x = gx; y = gy; }
     n->v[2] = pack(x, y);
     hold(h, x, y);

@@ -35,6 +35,7 @@ if __name__ == '__main__':
         native = Path(temp) / 'native'
         shutil.copytree(HERE.parents[1] / 'native', native)
         shutil.copy(HERE / 'arena.cpp', native)
+        (Path(temp) / 'game').symlink_to(HERE.parents[1] / 'game')  # patch.py takes the matchups from the ini files there
         brain = native / 'brain.cpp'
         brain.write_text(instrument(brain.read_text()))
         subprocess.run([sys.executable, native / 'build.py', args.open_bfme, args.retail,

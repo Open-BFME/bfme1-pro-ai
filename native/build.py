@@ -9,6 +9,8 @@ spec=importlib.util.spec_from_file_location('proai_patch',HERE/'patch.py');patch
 # rva, our function, its arguments, and for a hook that may swallow the call the bytes its `ret` pops
 HOOKS=[(0x0034B9A0,'brain_frame',('ecx',),None),                    # ScriptEngine::update: once per logic frame
        (0x00277780,'brain_command',('ecx','stack:0'),4),            # AIUpdateInterface::aiDoCommand(parms)
+       (0x00340F10,'brain_script',('ecx','stack:0'),8),             # ScriptEngine::executeScript(script, scope)
+       (0x001682F0,'brain_teams',('ecx',),0),                       # AIPlayer::update
        (0x00346560,'script_begins',(),None),                        # ScriptEngine::executeActions
        (0x003469B0,'script_ends',(),None)]                          # and its only way out
 FIXES=[(0x00226674,'fix_taken_twice',('edi',),None),                 # fixes.cpp: repairs of the game's own crashes, with or without a brain
@@ -35,13 +37,13 @@ def payload(exe,image,wanted):
         shim=pe.shim(base+at+find(name),base+at+cur,args=args,swallow_ret=pops,**{f'replace_{r}':True for r in into})
         hooks.append(dict(at=rva,taken=n,code=cur,shim=shim.hex()));cur+=(len(shim)+n+5+15)//16*16
     if cur>SHIMS:raise SystemExit('SHIMS is too small')
-    head=dict(exe=hashlib.sha256(b).hexdigest(),section=at,size=SHIMS+len(code),hooks=hooks,calls=[(r,find(n)) for r,n in CALLS],bytes=BYTES)
+    head=dict(exe=hashlib.sha256(b).hexdigest(),section=at,size=SHIMS+len(code),hooks=hooks,calls=[(r,find(n)) for r,n in CALLS],bytes=BYTES,tables=[v-base-at for k,v in entries.items() if k.strip('_@').split('@')[0].endswith('match_table')])
     return json.dumps(head).encode()+b'\n'+zlib.compress(b'\0'*SHIMS+code.rstrip(b'\0'),9)
 with tempfile.TemporaryDirectory() as t:
     t=pathlib.Path(t);test='--test' in sys.argv;hooks=HOOKS+FIXES+CHECKS*test
     (t/'all.cpp').write_text(''.join(f'#include "{m.toolchain.wine_path(HERE/f)}"\n' for f in ('brain.cpp','fixes.cpp',*['check.cpp','stress.cpp']*test)))
     image=m.link_payload(m.compile_payload(t/'all.cpp',t/'all.obj'),'brain_frame',t/'all.exe')
     if test:
-        runner,out=map(pathlib.Path,sys.argv[sys.argv.index('--test')+1:]);p=payload(runner,image,hooks);out.write_bytes(patch.apply(runner.read_bytes(),p));print(out)
+        runner,out=map(pathlib.Path,sys.argv[sys.argv.index('--test')+1:]);p=payload(runner,image,hooks);out.write_bytes(patch.apply(runner.read_bytes(),p,patch.table()));print(out)
     else:
-        exe=pathlib.Path(sys.argv[2]);p=payload(exe,image,hooks);patch.apply(exe.read_bytes(),p);(HERE/'payload.bin').write_bytes(p);print('payload.bin',len(p),'bytes')
+        exe=pathlib.Path(sys.argv[2]);p=payload(exe,image,hooks);patch.apply(exe.read_bytes(),p,patch.table());(HERE/'payload.bin').write_bytes(p);print('payload.bin',len(p),'bytes')

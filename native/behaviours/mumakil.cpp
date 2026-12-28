@@ -33,6 +33,7 @@ static Unit *biggest_crowd(float x, float y, float radius, int herd, float *valu
 // The middle of the foot soldiers the scripts have sent out
 static Spot push_at() {
     Spot best = {0, 0, 0};
+    if (ruled()) { best.found = army_out(&best.x, &best.y); return best; }
     for (Unit *u = 0; (u = next(u, OWN, INFANTRY)) != 0;) {
         if (!(u->kind & BATTALION) || !sent(u)) continue;
         Spot s = {0, 0, 0};

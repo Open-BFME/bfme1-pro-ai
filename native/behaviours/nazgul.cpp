@@ -1,6 +1,7 @@
 // A Nazgul flies alone: dives on siege engines and archers where few others can shoot at him, is away again after ten
 // seconds or when it hurts, and flies home to heal (35 points a second once nobody has hit him for 13 seconds).
 // Note: 0 state, 1 frame it began, 2 target and 3 health in percent when the dive began, or 2 and 3 where he flies
+static int army_out(float *x, float *y);                      // goals.cpp: where the general's army is on its push
 static int towers_near(float x, float y) {
     int n = 0;
     for (Unit *b = 0; (b = next(b, ENEMY, BUILDING)) != 0;) if ((named(b, "BattleTower") || named(b, "SentryTower")) && distance(b, x, y) < 320) ++n;
@@ -58,6 +59,12 @@ static void nazgul() {
                 float d = distance(u, x, y), part = d > 500 ? 500 / d : 1;
                 n->v[2] = whole(u->x + (x - u->x) * part); n->v[3] = whole(u->y + (y - u->y) * part);
             }
+        }
+        if (state == FREE && ruled()) {                      // nobody else has orders for him: over the army, or home
+            float ax = x, ay = y;
+            army_out(&ax, &ay);
+            if (claim(u, 3) && distance(u, ax, ay) > 250) move(u, ax, ay);
+            continue;
         }
         if (state == FREE) { release(u); continue; }
         if (!claim(u, 3)) continue;
