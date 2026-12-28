@@ -34,9 +34,11 @@ def prepare(a, out):
         arm = json.loads(path.read_text())
         if arm['order'] != order:
             raise ValueError(f'{path} is about another candidate; use a new directory')
+        if bool(arm.get('game_maths')) != a.game_maths:
+            raise ValueError(f'{path} was begun with the other maths file; use a new directory')
         return arm
     out.mkdir(parents=True, exist_ok=True)
-    arm = dict(order=order, name=out.resolve().name, variant=a.variant, exe_sha256=a.exe_sha256, brain=games.behaviours(a.tree), mods={}, opponents={})
+    arm = dict(order=order, name=out.resolve().name, variant=a.variant, exe_sha256=a.exe_sha256, brain=games.behaviours(a.tree), mods={}, opponents={}, game_maths=a.game_maths)
     if a.pro_brain == 'second':
         arm['rival_brain'] = {'pro': games.behaviours(a.pro.split(':')[0]).removesuffix(',watch')}
     elif a.pro_brain == 'same':
@@ -163,7 +165,8 @@ def report(name, size, arm, wanted, rows):
     broken = [r for r in rows if r['outcome'] == 'X']
     ran = [r for r in rows if r['frame'] >= 0]
     half, even = levels(ran, lambda r: float(r['outcome'] == 'W')), levels(ran, points)
-    T = [f"{name}: {size}, {len(rows)} of {len(wanted)} games. exe {arm['exe_sha256'][:12]}, scripts {arm['tested_sha256'][:12]}, limit {games.CAP} frames ({games.CAP // 300} min)", '']
+    maths = ", the game's own maths" if arm.get('game_maths') else ''
+    T = [f"{name}: {size}, {len(rows)} of {len(wanted)} games. exe {arm['exe_sha256'][:12]}, scripts {arm['tested_sha256'][:12]}, limit {games.CAP} frames ({games.CAP // 300} min){maths}", '']
     T += ['HOW MUCH OF ITS BONUS EA\'S HARD AI MAY KEEP (90% range)', f"{'':10}{'wins half':>26}   {'holds even (alive = half a win)':>34}   {'won/lost/alive against 0, 33, 67, 100%':<}"]
     for f in [*F, 'all']:
         if f in half:
@@ -256,6 +259,8 @@ def rank(r):
 def compare(a, b):
     if a['cap'] != b['cap'] or any(a['arm']['opponents'][o] != b['arm']['opponents'][o] for o in SHARE | dict.fromkeys(plan.STYLES)):
         raise ValueError('not the same limit or not the same opponents')
+    if bool(a['arm'].get('game_maths')) != bool(b['arm'].get('game_maths')):
+        raise ValueError("one of them was played with Wine's maths, the other with the game's")
     A, B = ({r['id']: r for r in x['games'] if r['frame'] >= 0} for x in (a, b))
     same_pro = a['arm']['opponents'].get('pro') == b['arm']['opponents'].get('pro')
     both = [i for i in A if i in B and (same_pro or A[i]['opponent'] != 'pro')]
@@ -322,6 +327,7 @@ def main(argv=None):
             s.add_argument('--exe-sha256', required=True)
             s.add_argument('--pro', required=True, help='CHECKOUT:SPEC of who plays the "pro" games: the released AI or an earlier version of the new one')
             s.add_argument('--pro-brain', choices=['same', 'second', 'none'], required=True, help='its brain: the one in the exe, a second one in the exe (brains.py), or scripts only')
+            s.add_argument('--game-maths', action='store_true', help="load the game's own msvcr71.dll and msvcp71.dll instead of Wine's, as on Windows")
             s.add_argument('--window', type=int, default=9)
             s.add_argument('--seconds', type=int, default=3600)
             s.add_argument('--run', action='store_true')

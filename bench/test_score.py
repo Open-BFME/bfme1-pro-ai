@@ -120,6 +120,9 @@ class Queue(unittest.TestCase):
         self.assertIn('BFME_BRAINPLAYERS=21', same)
         second = games.job(dict(self.cell, opponent='pro'), dict(self.arm, rival_brain={'pro': 'army'}), 'lane')[1]
         self.assertTrue({'BFME_BRAINPLAYERS=2', 'BFME_RIVAL=army', 'BFME_RIVALPLAYERS=1'} <= set(second))
+        maths = games.job(self.cell, dict(self.arm, game_maths=True), 'lane')
+        self.assertNotEqual(key, maths[0])
+        self.assertIn('WINEDLLOVERRIDES=mscoree,mshtml=;msvcr71,msvcp71=n', maths[1])
         self.assertIn('BFME_RIVAL=0', games.job(self.cell, dict(self.arm, rival_brain={'pro': 'army'}), 'lane')[1])
 
     def test_a_launch_that_stalls_is_tried_again_and_nothing_is_sent_twice(self):
@@ -174,6 +177,8 @@ class Numbers(unittest.TestCase):
         self.assertEqual((out['all']['now'], out['all']['only_now'], out['all']['better'], out['all']['worse']), (1, 1, 2, 1))
         with self.assertRaises(ValueError):
             score.compare(a, dict(b, cap=6000))
+        with self.assertRaises(ValueError):
+            score.compare(a, dict(b, arm=dict(b['arm'], game_maths=True)))
 
 
     def test_noise_needs_the_same_games(self):

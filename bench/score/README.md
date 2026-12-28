@@ -13,6 +13,8 @@ python3 bench/score/score.py play build/score/NAME --tree . --spec @pro-ai.txt \
   --pro ../released:@pro-ai.txt --pro-brain second --size quick --run
 ```
 
+`--game-maths` loads the game's own `msvcr71.dll`, as on Windows, instead of Wine's, whose sine differs in the last digit; such games are never compared with the others.
+
 The same command goes on where it stopped. It writes `NAME/quick.txt` to read and `NAME/quick.json` for machines. `--size standard` keeps the quick games and adds to them. `report` writes the two files again from the games that are there. Compare two candidates, which must have had the same opponents, seeds and limit:
 
 ```sh

@@ -9,6 +9,7 @@ from bench import nxq, series
 from mods import NUMBER, kind_of, their_number
 
 CAP, TRIES = 9000, 3
+GAME_MATHS = 'WINEDLLOVERRIDES=mscoree,mshtml=;msvcr71,msvcp71=n'      # Wine's own msvcr71.dll differs in the last digit of a sine
 
 
 def slots(cell):
@@ -26,6 +27,8 @@ def job(cell, arm, lane, attempt=1):
     env = [f'BFME_SLOTS={slots(cell)}', f'BFME_EXACT_CAP={CAP}', f"BFME_BRAIN={arm['brain']}", f'BFME_BRAINPLAYERS={digits(brains)}']
     if arm.get('rival_brain'):                            # an exe with a second brain in it (brains.py)
         env += [f"BFME_RIVAL={arm['rival_brain'].get(cell['opponent'], '0')}", f"BFME_RIVALPLAYERS={digits(cell['their_places'])}"]
+    if arm.get('game_maths'):
+        env.append(GAME_MATHS)
     if attempt > 1:
         env.append(f'BFME_TRY={attempt}')                 # nobody reads it: another key for the same game
     command = ['run', lane, build, '1v1', '--pair', 'Gondor,Isengard', '--map', cell['map'], '--seat', '0', '--seed', str(cell['seed']),
