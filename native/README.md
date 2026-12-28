@@ -57,6 +57,18 @@ What to know:
   and uninitialised variables are not.
 - An unknown button, upgrade or behaviour name, or a full table, stops the game with the reason in the log.
 
+## Crashes of the original game, repaired
+
+`fixes.cpp` repairs four faults of the game itself, for everybody who plays with the patched exe, with or without a brain. Each does something
+only where the game used to crash; a match without such a moment is the same, move for move.
+
+| Crash at | What happened | Now |
+|---|---|---|
+| `0x00678833` | A flying beast or the eagle lifts a man who is just walking out of a hall, the grab destroys the hall, and the hall's last act enrols him in his battalion. When he dies the battalion keeps him on its list | The battalion lets him go, as when a beast grabs him out of a finished battalion |
+| `0x00678833` | A battalion is merged with one that was merged or changed formation in the same frame, and takes over a banner carrier who is already deleted | Such a battalion cannot be merged, and nobody takes in a deleted man |
+| `0x00679407` | A busy unit gets the order to guard something, which is gone when the unit is free | The order lapses |
+| `0x004EE7D6`, `0x004F0E11` | A garrisoned building remembers a script team that has been deleted meanwhile, and goes back to it | It goes back to its owner's standing team |
+
 ## Known limits
 
 - `enter()` works for siege towers and buildings that take a garrison; castle parts are refused, because soldiers sent into
@@ -83,10 +95,15 @@ Environment variables, read at the start of a match (in a network game they must
 `BFME_BRAIN=watch` writes every unit each player sees to the log. `BFME_BRAIN=drill` gives every sort of order in turn and
 logs whether it was carried out: run it after every change to `brain.cpp`.
 
+The test runner also checks the lists of men and the teams after every frame when `BFME_LISTS=1` is set (`check.cpp`); `python3 bench/lists.py
+TRACE` reads the result and fails if somebody was ever listed dead, deleted or twice. `BFME_STRESS=1` (`stress.cpp`) sends beasts and trolls at men
+who are walking out of halls that are about to fall, again and again. Without the repairs such a game crashes within minutes.
+`BFME_STRESS=combine` orders two battalions at a time to combine with the same third one, beside a human who does nothing.
+
 ## How it works
 
 `patch.py` appends one section with our code to the exe and changes: the entry of `ScriptEngine::update` (the brain runs
 there, once per logic frame, before the scripts), the entry of `AIUpdateInterface::aiDoCommand` (a script's order to a
-claimed unit is dropped), and three instructions behind the beacon key. Orders are given to the battalion's object, as a
+claimed unit is dropped), three instructions behind the beacon key, and the five places of `fixes.cpp`. Orders are given to the battalion's object, as a
 player's click does; orders to single soldiers do not hold. State lives in the section, starts at zero with every match,
 and is not in saved games: after loading, the brain starts afresh.

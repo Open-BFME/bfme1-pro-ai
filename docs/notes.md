@@ -14,16 +14,17 @@
 - `EVAL_TEAM_HEALTH` is living soldiers over battalion size. It can recover at a Well.
 - **Never use `TEAM_GUARD_OBJECT` on something that can die.** An order to a busy unit is stored with the target's
   id; if the target is dead when the order runs, the game crashes (`AIUpdateInterface::privateGuardObject`, null
-  object, `0x00679407`). `TEAM_GUARD_TEAM` is safe.
+  object, `0x00679407`). `TEAM_GUARD_TEAM` is safe. The patched exe repairs this crash and the two below (`native/fixes.cpp`); the rules
+  stay for those who play the mod with the original exe.
 - **Never merge battalions from a script on a team** (`RECRUIT_COMBO_UNITS_FROM_TEAM`). Team scripts run while battalions
   that died or changed formation in the same frame are still in their team as empty, destroyed copies; merging one with a
   banner carrier crashes the game a frame later (`0x00678833`). Player scripts run before any such copy is made. EA's
   own Rohan script has the flaw. 8 of 8 stress games crashed before, 0 of 46 after.
 - `<This Team>` is nobody in a subroutine called from a *sequential* script: its actions silently do nothing.
 - Heroes keep their leadership while they attack. Only the Drummer Troll loses his (`AllowPowerWhenAttacking`).
-- **Do not send battalions into a citadel** (probable cause, traced twice, not proven). The citadel ends up pointing to a
-  script team that has been destroyed, and the game crashes the next time something asks whose it is (`0x004EE7D6`,
-  `0x004F0E11`).
+- **Do not send battalions into a citadel.** While they are inside, the citadel belongs to their player's standing team and remembers its
+  own, a script team, by address. That team is empty then and gets deleted; when the men leave, the citadel goes back to it, and the game
+  crashes the next time something asks whose it is (`0x004EE7D6`, `0x004F0E11`).
 - EA gives Hard AI 150% damage, +50% armour and 150% production. `fair` requires both EA's Hard upgrade and a
   Pro AI player upgrade before applying a second modifier: damage and production (training and income) multiply
   by 2/3, armour loses 50 points. The same Hard-only script sets a per-player flag so shared scripts pay money

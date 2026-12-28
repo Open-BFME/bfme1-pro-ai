@@ -19,7 +19,7 @@ def main(ours, theirs, open_bfme, retail, runner, out):
     with tempfile.TemporaryDirectory(dir=pathlib.Path(out).resolve().parent) as tmp:
         native = pathlib.Path(tmp) / 'native'
         native.mkdir()
-        for name in ('build.py', 'patch.py'):
+        for name in ('build.py', 'patch.py', 'fixes.cpp', 'check.cpp', 'stress.cpp'):
             shutil.copy(pathlib.Path(ours) / 'native' / name, native / name)
         source = ''
         for space, tree in (('own', ours), ('rival', theirs)):
