@@ -108,7 +108,7 @@ CORPUS=pathlib.Path(__file__).resolve().parent/'game/libraries'
 @functools.lru_cache(None)
 def _signatures():
     sig={}
-    for f in CORPUS.glob('*/*.map'):
+    for f in sorted(CORPUS.glob('*/*.map'),key=lambda p:p.as_posix()):      # the first map that uses a script action decides how we write it: the same on every disk
         b=m.raw(f);t,p=m.toc(b)
         def walk(p,e):
             for nm,v,a,x in m.chunks(b,p,e,t):
